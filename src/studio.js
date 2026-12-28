@@ -12,8 +12,10 @@ import { crewOf, Examination, READERS } from './ottoline.js';
 import { reportFiles } from './report.js';
 import { Sec } from './sec.js';
 
-const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, box: true, porter: { on: false, begins: false } };
+const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, guests: 0, box: true, porter: { on: false, begins: false } };
 export const RULINGS = ['Explained', 'Ask them', 'Keep watching', 'Not important'];
+/** The most one visitor's question may cost, in dollars. */
+const GUEST = 0.15;
 const cut = (v, n) => String(v ?? '').trim().slice(0, n), num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
 /** A Sprite sleeps after 30 quiet seconds, even in the middle of a job. This holds it awake and lets go at the end. */
 const awake = (...a) => execFile('sprite-env', ['keep-awake', ...a], () => {});
@@ -94,10 +96,24 @@ export class Studio {
       } catch (e) { add('ottoline', `I could not answer that. ${e.message}`, { failed: true }); }
     }); return { started: job.started };
   }
+  /** What visitors' questions have cost today, and whether there is room for another. Nothing, unless the owner sets an amount. */
+  guestsLeft() { const day = new Date().toISOString().slice(0, 10), g = this.read('guests.json') ?? { days: {} }; return { day, g, left: this.settings().guests - (g.days[day] ?? 0) - (this.guestsIn ?? 0) * GUEST }; }
+  /** A visitor's question about something on show. She may only read, nothing is kept, and it has its own small daily limit. */
+  async guest(id, words, chat = []) {
+    const e = this.exam(id), c = this.company(e.company.cik), text = cut(words, 400); if (e.status !== 'done' || !c.open) throw new Error('That is not on show.'); if (text.length < 3) throw new Error('Ask something first.');
+    if (this.guestsLeft().left < GUEST) throw new Error('I have answered all the questions the owner allows for today. Everything else here still works.'); if ((this.guestsIn ?? 0) >= 2) throw new Error('I am answering two other people. Try again in a minute.');
+    this.guestsIn = (this.guestsIn ?? 0) + 1; awake('--for', '5m'); const s = structuredClone(e); delete s.rulings; delete s.focus; let x;
+    try {
+      x = new Examination({ ...(await this.tools()), web: null, sec: this.sec, settings: { ...this.settings(), rules: [], limit: GUEST, web: false }, state: s });
+      const said = (Array.isArray(chat) ? chat : []).slice(-6).map((m) => ({ who: m?.who === 'ottoline' ? 'ottoline' : 'owner', text: cut(m?.text, 800) })), r = await x.talk(text, { chat: said, guest: true });
+      return { text: r, book: Object.fromEntries([...new Set(r.match(/\b[FSQB]\d+/g) ?? [])].filter((k) => s.book[k]).map((k) => { const { url, ...v } = s.book[k]; return [k, c.own ? v : s.book[k]]; })) };
+    } catch (err) { console.error('visitor', err.code ?? '', err.message); throw new Error(err.code === 'money' ? 'That question needs more work than a visitor’s question may cost. Try a narrower one.' : 'I could not answer that one with evidence. Try asking it another way.'); }
+    finally { this.guestsIn--; const { day, g } = this.guestsLeft(), usd = x?.till.usd ?? 0; this.write('guests.json', { days: { ...g.days, [day]: (g.days[day] ?? 0) + usd } }); if (!this.job && !this.guestsIn) awake('--release'); }
+  }
   stop() { if (this.job) this.job.stop = true; }
 
   save(v) {
-    const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('daily' in v) n.daily = num(v.daily, 0, 100, s.daily); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
+    const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('daily' in v) n.daily = num(v.daily, 0, 100, s.daily); if ('guests' in v) n.guests = num(v.guests, 0, 10, s.guests); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
     if (Array.isArray(v.sisters)) n.sisters = v.sisters.map((x) => cut(x, 12).toUpperCase()).filter(Boolean).slice(0, 4); if (Array.isArray(v.rules)) n.rules = v.rules.map((x) => cut(x, 300)).filter(Boolean).slice(0, 20); if (typeof v.box === 'boolean') n.box = v.box; if (typeof v.web === 'boolean') n.web = v.web; if (v.porter) n.porter = { on: !!v.porter.on, begins: !!v.porter.begins };
     if (Array.isArray(v.own)) n.own = v.own.slice(0, 6).map((o, i) => ({ key: /^own\d+$/.test(o.key) ? o.key : `own${Date.now() % 1e7}${i}`, name: cut(o.name, 40), does: cut(o.does, 160), brief: cut(o.brief, 1500), toolsets: (o.toolsets ?? []).filter((t) => t in TOOLSETS) })).filter((o) => o.name && o.brief);
     if (v.team) for (const k of Object.keys(crewOf(n))) if (v.team[k]) n.team = { ...n.team, [k]: { on: v.team[k].on !== false, extra: cut(v.team[k].extra, 600), effort: ['low', 'medium', 'high'].includes(v.team[k].effort) ? v.team[k].effort : 'medium', model: v.team[k].model === 'strong' ? 'strong' : 'light' } };
@@ -116,6 +132,6 @@ export class Studio {
   }
   async view(owner) {
     const s = this.settings(), all = this.companies().filter((c) => owner || c.open), cik = new Set(all.map((c) => c.cik)), shown = this.exams().filter((e) => cik.has(e.cik) && (owner || e.status === 'done')), j = this.job && cik.has(this.job.cik) ? { kind: this.job.kind, cik: this.job.cik, id: this.job.state?.id, started: this.job.started, doing: owner ? this.job.doing : undefined } : null;
-    return { owner, companies: all.map(({ chat, rulings, seen, ...c }) => ({ ...c, ...(owner ? { chat, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), porter: this.read('porter.json') } : {}) };
+    return { owner, companies: all.map(({ chat, rulings, seen, ...c }) => ({ ...c, ...(owner ? { chat, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), porter: this.read('porter.json') } : {}) };
   }
 }

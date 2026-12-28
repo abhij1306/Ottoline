@@ -25,7 +25,7 @@ header h1{font-size:23px;margin-right:6px}
 #side h2{font-size:28px}#side .role{color:var(--soft);margin:-8px 0 4px}#side p{margin:0}#side small{color:var(--soft)}
 .link{border:0;padding:0;text-decoration:underline;text-underline-offset:3px;color:var(--glow)}
 #log{flex:1 1 160px;overflow:auto;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}
-#log .me{align-self:flex-end;max-width:92%;background:var(--wall);padding:9px 13px;border-radius:3px}#log .doing{color:var(--glow)}#log .news{color:var(--gilt)}
+#log .me,.answers .me{align-self:flex-end;justify-self:end;max-width:92%;background:var(--wall);padding:9px 13px;border-radius:3px}#log .doing,.answers .doing{color:var(--glow)}#log .news{color:var(--gilt)}
 #side form{display:grid;gap:8px}.look{border-top:1px solid var(--line);padding-top:14px}.look span{display:flex;gap:8px}.look label{font-weight:600}
 .wrap{padding:26px 30px 34px;max-width:1080px}
 .opening{padding:26px 30px 0;max-width:1010px;font-size:18px;margin:0}
@@ -96,3 +96,6 @@ dialog::backdrop{background:#170f3399}#slip-close{float:right}
 .dabs{display:block;width:100%}.dabs text{font-size:12px;fill:var(--mute)}.dabs .axis{stroke:#dcd4c5}.dabs circle{stroke:#f0ede4;stroke-width:.8}.dabs .c0{fill:#7a1628cc}.dabs .c1{fill:#b98835cc}.dabs .c2{fill:#3d2f7acc}.dabs .back{fill:none;stroke:#231716;stroke-width:1.6}
 .lit text{fill:var(--uvink)}.lit .axis{stroke:var(--uvline)}.dabs.lit circle{fill:#4b3f86;stroke:none}.dabs.lit .hot{fill:var(--glow);stroke:var(--uv);stroke-width:1.5}
 #side .books form{display:grid;gap:8px}#side details{margin:0}
+
+label.file{position:relative;flex:1;display:flex;align-items:center;min-height:44px;padding:0 12px;border:1px solid var(--soft);border-radius:3px;font-weight:400;cursor:pointer}label.file input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}label.file:hover{background:#ffffff14}
+#side .asking,#side .answers,.starts{display:grid;gap:10px}#side .answers{max-height:46vh;overflow:auto}#side .answers:empty{display:none}#side .asking .look{border:0;padding:0}.starts{justify-items:start;gap:4px}.starts .link{text-align:left}

@@ -34,6 +34,9 @@ const door = (owner) => createServer(async (req, res) => {
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.company(e.company.cik).open) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
       if (pathname === '/health') return send(res, 200, { ok: true });
     } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await drop(req, q));
+    } else if (req.method === 'POST' && pathname === '/api/ask') {
+      if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
+      const { id, words, chat } = await bodyOf(req); return send(res, 200, await studio.guest(id, words, chat));
     } else if (req.method === 'POST' && owner && DO[pathname.slice(5)] && pathname.startsWith('/api/')) {
       // A page on another site must not be able to press the owner's buttons.
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });

@@ -55,7 +55,7 @@ The findings are questions, not verdicts. There is no score, and no advice to bu
 
 - An examination is a long job with several agents at once, and it keeps its evidence book, filings and history on the Sprite's own disk. If it stops half way, she carries on from the work already handed in.
 - The Sprite sleeps when nobody needs it. The night porter wakes it to look for new filings, and can start an examination by himself.
-- One process has two doors. The owner's needs a Fly.io login. The visitors' door is read-only, and runs the lens and the standard tests on any US company without AI, so visitors can't spend the owner's money.
+- One process has two doors. The owner's needs a Fly.io login. The visitors' door is read-only, and runs the lens and the standard tests on any US company without AI, so visitors can't spend the owner's money. The owner can set a small daily amount for visitors' questions; it starts at nothing.
 - There are no keys in the code or on the machine. Claude, Box and Exa are reached through connectors.
 
 ## Run your own

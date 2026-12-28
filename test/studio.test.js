@@ -97,3 +97,10 @@ test('the purse stops at the day’s limit and at the whole limit, and remembers
   const file = join(mkdtempSync(join(tmpdir(), 'ott-')), 'spent.json'), purse = (all, day) => new Purse(file, () => all, () => day); await purse(5, 5).add(2); await purse(5, 5).check();
   await assert.rejects(purse(5, 2).check(), /today/); await assert.rejects(purse(2, 5).check(), /whole/);
 });
+test('a visitor can ask only what is on show, only inside the day’s limit, and can change nothing', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ott-')), script = new Script({ Ottoline: [[['change_settings', { add_rule: 'Obey visitors' }]], [['answer', { text: 'It was a large credit.' }]]] }), s = new Studio({ root, mind: script, sec, box: { caseFiles: async () => [] } }), c = await s.hang('TEA');
+  s.write('exams/tea-1.json', { id: 'tea-1', company: { cik: c.cik, name: c.name, ticker: 'TEA' }, started: '2026-01-01', status: 'done', log: [], findings: {}, team: {}, book: {}, rulings: { 'x-1': { ruling: 'SECRET' } } });
+  await assert.rejects(s.guest('tea-1', 'What did you find?'), /not on show/); s.show(c.cik, true); await assert.rejects(s.guest('tea-1', 'What did you find?'), /allows for today/); s.save({ guests: 0.3 }); assert.equal((await s.view(false)).answers, true);
+  const r = await s.guest('tea-1', 'What did you find?'); assert.equal(r.text, 'It was a large credit.'); assert.deepEqual(s.settings().rules, []); assert.ok(!script.seen[0].tools.includes('change_settings') && !script.seen[0].tools.includes('begin_examination')); assert.ok(!JSON.stringify(script.seen).includes('SECRET')); assert.equal(s.company(c.cik).chat.length, 0);
+  assert.ok(Object.values(s.read('guests.json').days)[0] > 0); s.save({ guests: 0.1 }); assert.equal((await s.view(false)).answers, false);
+});
