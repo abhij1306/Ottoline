@@ -34,9 +34,9 @@ export class Till {
 
 export class Examination {
   /** `state` is the plain record that is saved and shown: log, evidence, findings, report. */
-  constructor({ sec, box, mind, settings, state, stop, saved = () => {} }) {
+  constructor({ sec, box, web, mind, settings, state, stop, saved = () => {} }) {
     Object.assign(this, { sec, box, mind, settings, state, saved }); state.book ??= {}; state.findings ??= {}; state.log ??= []; state.team ??= {}; state.spent ??= {};
-    this.book = new Book(state.book); this.till = new Till(settings.limit, stop); this.bench = new Bench({ sec, box, subject: state.company, book: this.book, quarters: settings.quarters }); this.agents = {};
+    this.book = new Book(state.book); this.till = new Till(settings.limit, stop); this.bench = new Bench({ sec, box, web, subject: state.company, book: this.book, quarters: settings.quarters }); this.agents = {};
   }
   note(who, kind, text) { this.state.log.push({ at: new Date().toISOString(), who, kind, text: String(text).slice(0, 1200) }); this.saved(); }
   async easel() {
@@ -53,7 +53,7 @@ export class Examination {
     const { state, settings } = this, crew = crewOf(settings), duty = onDuty(settings, state.company.own).filter(([k]) => k !== 'defence'), defend = settings.team?.defence?.on !== false; this.note('ottoline', 'does', `puts ${state.company.name} on the easel`);
     let files = []; if (this.box) files = await this.box.caseFiles(state.company.name).catch((e) => { this.note('ottoline', 'snag', `Box: ${e.message}`); return []; });
     const own = state.company.own, w = own ? await this.books(files) : await this.easel();
-    const canUse = duty.filter(([, m]) => m.needs !== 'files' || files.length), facts = this.bench.tools(), wanted = [];
+    const canUse = duty.filter(([, m]) => (m.needs !== 'files' || files.length) && (m.needs !== 'web' || this.bench.web)), facts = this.bench.tools(), wanted = [];
     const dispatch = async ({ specialist, task }) => {
       const member = Object.fromEntries(canUse)[specialist]; if (!member) throw new Error(`${specialist} is not on duty. On duty: ${canUse.map(([k]) => k).join(', ')}`);
       const seat = (state.team[specialist] = { ...state.team[specialist], doing: 'working', task }); this.note('ottoline', 'sends', `${member.name}: ${task}`);
@@ -72,7 +72,7 @@ export class Examination {
           for (const id of findings) if (!state.findings[id]) throw new Error(`There is no finding ${id}.`); wanted.splice(0, 99, ...findings); const seat = (state.team.defence = { doing: 'working', task: `Answer ${findings.length} findings` });
           try { const a = (this.agents.defence ??= hire('defence', crew.defence, { bench: this.bench, mind: this.mind, till: this.till, settings, note: (...x) => this.note(...x), finish: finishDefence({ book: this.book, findings: state.findings, wanted: () => wanted }) })), r = await a.work(`${this.context(w)}\n\nAnswer each of these findings:\n${findings.map((id) => { const f = state.findings[id]; return `\n${id}: ${f.title}\n${f.says}\nIt rests on: ${[f.amount, ...f.evidence].map((x) => this.line(x)).join('; ')}`; }).join('\n')}`); seat.doing = 'done'; return r; } catch (e) { seat.doing = 'stopped'; seat.note = e.message; throw e; } finally { this.saved(); }
         } }] : []),
-        ...(own ? ['ask_ledger', 'open_case_file', 'sum'] : ['figures', 'sum', 'filings', 'search_filing', 'quote']).map((n) => ({ name: n, ...facts[n] })),
+        ...(own ? ['ask_ledger', 'open_case_file', 'sum'] : ['figures', 'sum', 'filings', 'search_filing', 'quote', ...(this.bench.web ? ['search_web', 'read_page', 'quote_page'] : [])]).map((n) => ({ name: n, ...facts[n] })),
       ],
       finish: this.reportTool(defend),
     });
@@ -111,7 +111,7 @@ export class Examination {
   async talk(words, { chat = [], change, begin }) {
     const own = this.state.company.own; if (own) await this.books(await this.box?.caseFiles(this.state.company.name) ?? []); else if (!this.state.easel) await this.easel(); const { state, settings } = this, t = this.bench.tools(), f = Object.values(state.findings);
     const a = new Agent({
-      mind: this.mind, till: this.till, name: 'Ottoline', effort: 'low', turns: 7, note: (k, x) => k !== 'says' && this.note('ottoline', k, x), tools: [...(own ? ['ask_ledger', 'open_case_file', 'take_cell', 'sum'] : ['figures', 'find_lines', 'sum', 'filings', 'search_filing', 'read_filing', 'quote']).map((n) => ({ name: n, ...t[n] })),
+      mind: this.mind, till: this.till, name: 'Ottoline', effort: 'low', turns: 7, note: (k, x) => k !== 'says' && this.note('ottoline', k, x), tools: [...(own ? ['ask_ledger', 'open_case_file', 'take_cell', 'sum'] : ['figures', 'find_lines', 'sum', 'filings', 'search_filing', 'read_filing', 'quote', ...(this.bench.web ? ['search_web', 'read_page', 'quote_page'] : [])]).map((n) => ({ name: n, ...t[n] })),
         { name: 'change_settings', description: 'Changes how you work, only when the owner asks for it. add_rule keeps a standing instruction in their words.', input_schema: obj({ reader: { type: 'string', enum: Object.keys(READERS) }, materiality: { type: 'number', description: 'Percent of a quarter’s sales' }, sisters: list('Tickers to compare with'), switch_on: list('Specialist keys'), switch_off: list('Specialist keys'), add_rule: str('A standing instruction') }), say: () => 'changes how she works', run: change },
         { name: 'begin_examination', description: 'Starts a new examination of this company after this reply, only when the owner asks for one. It costs real money.', input_schema: obj({ focus: str('What to look at first') }), say: () => 'gets ready for another examination', run: begin }],
       finish: { name: 'answer', description: 'Your answer to the owner. It ends your turn.', input_schema: obj({ text: str('The answer, usually two to five sentences. References after every figure.') }, ['text']), say: () => 'answers', run: ({ text }) => { checkText(text, [], this.book, 'your answer'); const m = ACCUSES.exec(text.replace(/“[^”]*”|"[^"]*"/g, '')); if (m) throw new Error(`Your answer says "${m[0]}". State what the figures show.`); return text; } },
