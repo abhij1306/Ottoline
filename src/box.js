@@ -1,7 +1,7 @@
 // Ottoline's filing cabinet: one folder in the owner's Box account. She reads the case files put there and files her reports back.
 // She opens nothing outside that folder.
 import { amount, readCsv, readXlsx, textOf } from './sheets.js';
-const HOME = process.env.BOX_FOLDER || 'Under the Varnish';
+const HOME = process.env.BOX_FOLDER || 'Ottoline';
 const safe = (s) => String(s).replace(/[/\\\u0000-\u001f]/g, ' ').trim().slice(0, 120) || 'Untitled';
 
 export class Box {

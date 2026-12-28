@@ -17,7 +17,7 @@ export const READERS = {
   board: 'a director of the company. They care most about what they should ask management before outsiders do.',
   reporter: 'a journalist. They care most about what is new, provable from public filings and fair to the company.',
 };
-export const VOICE = 'You are Ottoline, who runs a studio that examines company accounts the way a conservator examines a painting: you look under the varnish, say what you see, and touch nothing. You are exact, dry and kind. You speak in short plain sentences and never perform. You have no gender, body or past to talk about, and you say you are an AI when asked.';
+export const VOICE = 'You are Ottoline, who leads a team that checks company accounts: you set two things that should agree side by side, say where they do not, and accuse no one. You are exact, dry and kind. You speak in short plain sentences and never perform. You have no gender, body or past to talk about, and you say you are an AI when asked.';
 
 export const crewOf = (s) => ({ ...CREW, ...Object.fromEntries((s.own ?? []).map((o) => [o.key, { name: o.name, does: o.does, brief: o.brief, tools: [...new Set((o.toolsets ?? ['figures', 'filings']).flatMap((t) => TOOLSETS[t] ?? []))], own: true }])) });
 /** Some specialists read public filings and some read private books. The owner's own specialists may do either. */
@@ -95,7 +95,7 @@ export class Examination {
   line(id) { const e = this.book.entries[id]; return `${id} ${e.label} = ${e.text ? `“${e.text.slice(0, 200)}”` : `${e.value} ${e.unit}`}`; }
   /** The owner's own books: every list of entries in the case folder, laid out and tested by code. */
   async books(files) {
-    if (!this.box) throw new Error('These books live in Box. Connect Box, or switch it on in Settings.'); if (!files.length) throw new Error(`There is nothing in the case folder yet. Put spreadsheets or papers in Box, under Under the Varnish / ${this.state.company.name} / Case files.`);
+    if (!this.box) throw new Error('These books live in Box. Connect Box, or switch it on in Settings.'); if (!files.length) throw new Error(`There is nothing in the case folder yet. Put spreadsheets or papers in Box, under Ottoline / ${this.state.company.name} / Case files.`);
     const found = await findLedger(this.bench, files); Object.assign(this.state, { papers: files.map(({ id, name }) => ({ id, name })), ledger: null, tests: [] }, found ? layOut(found, this.book, this.bench.money) : {}); this.saved(); return null;
   }
   list() { const l = this.state.ledger; return `Files: ${this.state.papers.map((f) => `${f.name} (id ${f.id})`).join(', ')}.${l ? `\nCode found one list of ${l.rows} entries, adding to ${l.total} ${l.unit}, in ${l.files.map((f) => f.name).join(', ')}. Its columns: ${Object.entries(l.map).map(([k, v]) => `${k} is "${v}"`).join(', ')}. Dates: ${l.dates}.` : '\nCode found no list of entries, so someone must open the files.'}`; }

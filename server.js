@@ -5,7 +5,7 @@ import { dropped } from './src/ledger.js';
 import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/YoungSerif.woff2': ['YoungSerif.woff2', 'font/woff2'], '/AlbertSans.woff2': ['AlbertSans.woff2', 'font/woff2'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { ...HEADERS, 'content-type': `${type}; charset=utf-8`, 'cache-control': type.startsWith('font') ? 'max-age=604800' : 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };

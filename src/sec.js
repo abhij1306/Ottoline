@@ -24,7 +24,7 @@ export class Sec {
     const turn = this.line.then(() => new Promise((r) => setTimeout(r, GAP)));
     this.line = turn;
     await turn;
-    const res = await this.get(url, { headers: { 'user-agent': `Under the Varnish ${contact}` }, signal: AbortSignal.timeout(60_000) });
+    const res = await this.get(url, { headers: { 'user-agent': `Ottoline ${contact}` }, signal: AbortSignal.timeout(60_000) });
     if (!res.ok) throw Object.assign(new Error(`The SEC answered ${res.status} for ${new URL(url).pathname}`), { status: res.status });
     const text = await res.text();
     await mkdir(this.dir, { recursive: true });

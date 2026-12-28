@@ -10,7 +10,8 @@ Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.de
 2. **Gives each specialist a job** about this company: which quarters, which filings, what looks odd.
 3. **Sends weak work back.** In her first real examination a specialist's headline claimed more than its evidence showed. She checked the filings herself and returned it.
 4. **Hears the other side.** One agent's whole job is to argue the innocent explanation.
-5. **Writes the answer in everyday words**, with the full working behind it. She also lists what she checked and found fine, and what she could not check. The report and its evidence go to your Box.
+5. **Sets two things side by side.** Every finding is shown as the two figures or two real quotations that do not fit, one on each side of the page.
+6. **Writes the answer in everyday words**, with the full working behind it. She also lists what she checked and found fine, and what she could not check. The report and its evidence go to your Box.
 
 You can talk to her, tell her how to work, and decide what to do with each finding. She remembers your decisions next time.
 
@@ -45,7 +46,9 @@ Switch any specialist off, give it extra instructions, or write a new one.
 A language model that writes numbers will sooner or later write a wrong one. So these agents can't.
 
 - Every filed figure, quotation and calculation goes into an **evidence book** with a reference such as `F95`. Code does the arithmetic.
-- A finding is refused if it contains a figure that is not in the evidence it cites, if a quotation is not word for word in the filing, or if it accuses anyone.
+- A finding is refused if it contains a figure that is not in the evidence it cites, if a quotation is not word for word in the filing, or if it accuses anyone. It is also refused if it says a figure rose when it fell.
+- **She may not ignore the defence.** If the devil's advocate says a finding is wrong or explained, she must drop it or write down why she keeps it, and you can read the reason.
+- **A credit cancels a repeat.** Payments that were already taken back are not reported as paid twice.
 - **A source checker** who has not seen the work holds every sentence against the source it cites. In one examination of 74 texts it found two references swapped between two findings, both to real quotations, and put them right.
 - Open any finding's full working and choose **"Try to get a wrong number past her"**. It runs that same check on whatever you type.
 - The **How she worked** tab replays each examination from the real log.
@@ -81,6 +84,6 @@ Each examination has a spending limit, and so do each day and the whole studio. 
 
 ## Credits
 
-Figures and filings come from the SEC's EDGAR. Fonts: Young Serif and Albert Sans, both under the SIL Open Font License.
+Figures and filings come from the SEC's EDGAR. Font: Familjen Grotesk, under the SIL Open Font License.
 
 MIT licence.
