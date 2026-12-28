@@ -11,10 +11,11 @@ export const priceOf = (u, model = MODEL) => { const p = PRICES[model] ?? PRICES
 
 /** All that has ever been spent, kept in a file so a restart can't forget it. */
 export class Purse {
-  constructor(file, limit) { Object.assign(this, { file, limit, line: Promise.resolve() }); }
-  async read() { try { return JSON.parse(await readFile(this.file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return { usd: 0, calls: 0 }; throw e; } }
-  async check() { const { usd } = await this.read(), limit = await this.limit(); if (usd >= limit) throw Object.assign(new Error(`The studio has used its whole AI allowance of $${limit}. Raise it in Settings to go on.`), { code: 'money' }); }
-  add(usd) { return (this.line = this.line.then(async () => { const s = await this.read(); s.usd += usd; s.calls++; await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); })); }
+  constructor(file, limit, daily = () => Infinity) { Object.assign(this, { file, limit, daily, line: Promise.resolve() }); }
+  async read() { try { return JSON.parse(await readFile(this.file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return { usd: 0, calls: 0, days: {} }; throw e; } }
+  day() { return new Date().toISOString().slice(0, 10); }
+  async check() { const { usd, days = {} } = await this.read(), limit = await this.limit(), daily = await this.daily(); if ((days[this.day()] ?? 0) >= daily) throw Object.assign(new Error(`The studio has used today's AI allowance of $${daily}. It opens again tomorrow, or raise it in Settings.`), { code: 'money' }); if (usd >= limit) throw Object.assign(new Error(`The studio has used its whole AI allowance of $${limit}. Raise it in Settings to go on.`), { code: 'money' }); }
+  add(usd) { return (this.line = this.line.then(async () => { const s = await this.read(); s.usd += usd; s.calls++; s.days = { ...s.days, [this.day()]: (s.days?.[this.day()] ?? 0) + usd }; await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); })); }
 }
 
 export class Mind {
@@ -50,22 +51,22 @@ const show = (r) => { if (r?.blocks) return r.blocks; const t = typeof r === 'st
 
 /** One agent at work. It thinks, picks tools, reads what comes back, and goes on until its finishing tool accepts the work. */
 export class Agent {
-  constructor({ mind, name, system, tools, finish, effort, turns = 16, till, note = () => {} }) { Object.assign(this, { mind, name, system, tools, finish, effort, turns, till, note, messages: [], usd: 0 }); }
+  constructor({ mind, name, system, tools, finish, effort, turns = 16, cap = Infinity, till, note = () => {} }) { Object.assign(this, { mind, name, system, tools, finish, effort, turns, cap, till, note, messages: [], usd: 0 }); }
   async work(task) {
     // The conversation only ever grows, so an agent sent back to its work still remembers all of it.
-    this.push(task); const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
+    this.push(task); let warned = 0; const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
     for (let n = 1; n <= this.turns + 4; n++) {
-      this.till?.check(); const { message: m, usd } = await this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort }); this.usd += usd; this.till?.add(this.name, usd);
+      this.till?.check(this.cap < Infinity); this.till?.hold(1); const { message: m, usd } = await this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort }).finally(() => this.till?.hold(-1)); this.usd += usd; this.till?.add(this.name, usd);
       if (m.stop_reason === 'refusal') throw new Error(`Claude declined this part of the work${m.stop_details?.explanation ? `: ${m.stop_details.explanation}` : '.'}`);
       if (m.stop_reason === 'max_tokens') throw new Error('The answer was cut off.');
       this.messages.push({ role: 'assistant', content: m.content });
       for (const b of m.content) { const t = b.type === 'thinking' ? b.thinking : b.type === 'text' ? b.text : ''; if (t?.trim()) this.note('says', t.trim()); }
-      const calls = m.stop_reason === 'tool_use' ? m.content.filter((b) => b.type === 'tool_use') : [], late = n >= this.turns || this.till?.low();
+      const calls = m.stop_reason === 'tool_use' ? m.content.filter((b) => b.type === 'tool_use') : [], late = n >= this.turns || this.usd > this.cap * 0.65 || this.till?.low(this.cap < Infinity);
       if (!calls.length) { this.push(`Use a tool. When the work is done, call ${this.finish.name}.`); continue; }
-      let done; const back = await Promise.all(calls.map(async (c) => {
+      if (late) warned++; let done; const back = await Promise.all(calls.map(async (c) => {
         try {
           const tool = all.find((t) => t.name === c.name); if (!tool) throw new Error(`There is no tool called ${c.name}.`);
-          if (late && n > this.turns + 1 && tool !== this.finish) throw new Error(`There is no time left for more work. Call ${this.finish.name} with what you have.`);
+          if (late && warned > 1 && tool !== this.finish) throw new Error(`There is no time left for more work. Call ${this.finish.name} with what you have.`);
           const wrong = misfit(tool.input_schema, c.input); if (wrong) throw new Error(wrong);
           this.note('does', tool.say?.(c.input) ?? c.name.replaceAll('_', ' ')); const r = await tool.run(c.input, this); if (tool === this.finish) done = { value: r };
           return { type: 'tool_result', tool_use_id: c.id, content: show(r ?? 'Done.') };

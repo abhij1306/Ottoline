@@ -10,7 +10,7 @@ const send = (res, code, body, type = 'application/json') => { res.writeHead(cod
 const bodyOf = async (req) => { let s = ''; for await (const c of req) if ((s += c).length > 100_000) throw new Error('That is too long.'); return JSON.parse(s || '{}'); };
 
 const DO = {
-  look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus }) => studio.examine(cik, focus), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
+  look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
   rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), open: ({ cik, open }) => studio.show(cik, open), porter: () => studio.porter(),
 };
 const door = (owner) => createServer(async (req, res) => {
@@ -23,6 +23,8 @@ const door = (owner) => createServer(async (req, res) => {
         const { book, log = [], ...rest } = e, from = Math.max(0, +q.get('from') || 0); if (owner) return send(res, 200, { ...rest, book, log: log.slice(from), logged: log.length });
         // Visitors see the examination, but not the owner's rulings, Box files or costs.
         const { rulings, filed, box_problem, spent, focus, settings, ...open } = rest; return send(res, 200, { ...open, book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => l.who !== 'ledger'), logged: log.length }); }
+      if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner));
+      if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.company(e.company.cik).open) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
       if (pathname === '/health') return send(res, 200, { ok: true });
     } else if (req.method === 'POST' && owner && DO[pathname.slice(5)] && pathname.startsWith('/api/')) {
       // A page on another site must not be able to press the owner's buttons.

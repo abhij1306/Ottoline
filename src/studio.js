@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { Box } from './box.js';
 import { Mind, Purse } from './claude.js';
 import { discover } from './connectors.js';
+import { Book, refsIn, unsupported } from './book.js';
 import { TOOLSETS } from './crew.js';
 import { crewOf, Examination, READERS } from './ottoline.js';
 import { reportFiles } from './report.js';
 import { Sec } from './sec.js';
 
-const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 3.5, allowance: 9.5, box: true, porter: { on: false, begins: false } };
+const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 4, daily: 8, allowance: 50, box: true, porter: { on: false, begins: false } };
 export const RULINGS = ['Explained', 'Ask them', 'Keep watching', 'Not important'];
 const cut = (v, n) => String(v ?? '').trim().slice(0, n), num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
 /** A Sprite sleeps after 30 quiet seconds, even in the middle of a job. This holds it awake and lets go at the end. */
@@ -19,7 +20,7 @@ const awake = (...a) => execFile('sprite-env', ['keep-awake', ...a], () => {});
 export class Studio {
   constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box } = {}) {
     Object.assign(this, { root, connect, fixed: { mind, box }, job: null }); for (const d of ['companies', 'exams']) mkdirSync(join(root, d), { recursive: true });
-    this.purse = new Purse(join(root, 'spent.json'), () => this.settings().allowance); this.sec = sec ?? new Sec({ dir: join(root, 'cache'), contact: () => this.read('contact.json')?.email });
+    this.purse = new Purse(join(root, 'spent.json'), () => this.settings().allowance, () => this.settings().daily); this.sec = sec ?? new Sec({ dir: join(root, 'cache'), contact: () => this.read('contact.json')?.email });
     // A restart in the middle of a job leaves it half done. Say so instead of showing it as still running.
     for (const e of this.exams()) if (e.status === 'working') this.write(`exams/${e.id}.json`, { ...this.read(`exams/${e.id}.json`), status: 'stopped', problem: 'The studio restarted before this was finished.' });
   }
@@ -41,14 +42,27 @@ export class Studio {
   }
   async hang(ticker) { const [hit] = /^\d{10}$/.test(ticker) ? [{ cik: ticker }] : await this.sec.lookUp(ticker); if (!hit) throw new Error('The SEC has no company by that name.'); const old = this.read(`companies/${hit.cik}.json`); if (old) return old; const c = await this.sec.company(hit.cik); return this.write(`companies/${hit.cik}.json`, { cik: c.cik, name: c.name, ticker: c.ticker, trade: c.trade, hung: new Date().toISOString(), seen: c.filings[0]?.id, rulings: [], chat: [], news: [], open: false }); }
 
-  examine(cik, focus = '') {
-    const c = this.company(cik), settings = this.settings(), id = `${c.ticker.toLowerCase() || 'co'}-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, state = { id, company: { cik, name: c.name, ticker: c.ticker }, focus: cut(focus, 600), started: new Date().toISOString(), status: 'working', settings: { reader: settings.reader, materiality: settings.materiality, limit: settings.limit } }; let last = 0;
+  /** The canvas and the standard tests, with no AI. Visitors may ask for any company, up to a number a day. */
+  async easel(who, owner) {
+    const [hit] = /^\d{10}$/.test(who) ? [{ cik: who }] : await this.sec.lookUp(String(who ?? '').slice(0, 60)); if (!hit) throw new Error('The SEC has no company by that name.');
+    this.quick ??= new Map(); const old = this.quick.get(hit.cik); if (old && Date.now() - old.at < 6 * 36e5) return old.x;
+    if (!owner) { const day = new Date().toISOString().slice(0, 10); if (this.looks?.day !== day) this.looks = { day, n: 0 }; if (++this.looks.n > 150) throw new Error('Visitors have looked at 150 new companies today, which is my limit. Try one that is already on the wall.'); }
+    const c = await this.sec.company(hit.cik), x = new Examination({ sec: this.sec, settings: { ...this.settings(), quarters: 6 }, state: { company: { cik: c.cik, name: c.name, ticker: c.ticker } } }); await x.easel(); if (!x.state.easel.lines.length) throw new Error(`${c.name} files no quarterly figures that I can read. Funds and most foreign companies don’t.`);
+    this.quick.set(hit.cik, { at: Date.now(), x: x.state }); if (this.quick.size > 40) this.quick.delete(this.quick.keys().next().value); return x.state;
+  }
+  /** The same check that every finding went through, open to anyone who wants to try it. */
+  check(id, finding, text) { const e = this.exam(id), f = e.findings[finding]; if (!f) throw new Error('There is no such finding.'); const book = new Book(e.book); return { bad: unsupported(cut(text, 1500), [f.amount, ...f.evidence, ...refsIn(text)].filter((x) => e.book[x]).flatMap((x) => [...book.roots(x)]), book) }; }
+  /** Starts an examination, or goes on with one that stopped. */
+  examine(cik, focus = '', old = '') {
+    const c = this.company(cik), settings = this.settings(), was = old ? this.exam(old) : null; if (was && (was.company.cik !== cik || was.status !== 'stopped')) throw new Error('That one can’t be carried on.');
+    const id = was?.id ?? `${c.ticker.toLowerCase() || 'co'}-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, state = was ? { ...was, status: 'working', problem: undefined } : { id, company: { cik, name: c.name, ticker: c.ticker }, focus: cut(focus, 600), started: new Date().toISOString(), status: 'working', settings: { reader: settings.reader, materiality: settings.materiality, limit: settings.limit } }; let last = 0;
+    const before = was?.spent?.usd ?? 0, tally = (t) => ({ usd: before + t.usd, by: t.by });
     const save = () => this.write(`exams/${id}.json`, state);
     this.begin('examination', cik, async (job) => {
       job.state = state; save();
       try {
-        const x = new Examination({ ...(await this.tools()), sec: this.sec, settings, state, stop: () => job.stop, saved: () => { if (Date.now() - last > 1500) { last = Date.now(); state.spent = x?.till ? { usd: x.till.usd, by: x.till.by } : {}; save(); } } });
-        try { await x.run({ focus: state.focus, past: c.rulings.slice(-20) }); } finally { state.spent = { usd: x.till.usd, by: x.till.by }; }
+        const x = new Examination({ ...(await this.tools()), sec: this.sec, settings, state, stop: () => job.stop, saved: () => { if (Date.now() - last > 1500) { last = Date.now(); state.spent = tally(x.till); save(); } } });
+        try { await x.run({ focus: state.focus, past: c.rulings.slice(-20), resumed: !!was }); } finally { state.spent = tally(x.till); }
         state.status = 'done'; const now = this.company(cik); this.write(`companies/${cik}.json`, { ...now, news: [], seen: (await this.sec.company(cik)).filings[0]?.id ?? now.seen }); save(); await this.fileInBox(state, x.box);
       } catch (e) { state.status = 'stopped'; state.problem = e.message; throw e; } finally { save(); }
     }); return { id };
@@ -78,7 +92,7 @@ export class Studio {
   stop() { if (this.job) this.job.stop = true; }
 
   save(v) {
-    const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
+    const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('daily' in v) n.daily = num(v.daily, 0, 100, s.daily); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
     if (Array.isArray(v.sisters)) n.sisters = v.sisters.map((x) => cut(x, 12).toUpperCase()).filter(Boolean).slice(0, 4); if (Array.isArray(v.rules)) n.rules = v.rules.map((x) => cut(x, 300)).filter(Boolean).slice(0, 20); if (typeof v.box === 'boolean') n.box = v.box; if (v.porter) n.porter = { on: !!v.porter.on, begins: !!v.porter.begins };
     if (Array.isArray(v.own)) n.own = v.own.slice(0, 6).map((o, i) => ({ key: /^own\d+$/.test(o.key) ? o.key : `own${Date.now() % 1e7}${i}`, name: cut(o.name, 40), does: cut(o.does, 160), brief: cut(o.brief, 1500), toolsets: (o.toolsets ?? []).filter((t) => t in TOOLSETS) })).filter((o) => o.name && o.brief);
     if (v.team) for (const k of Object.keys(crewOf(n))) if (v.team[k]) n.team = { ...n.team, [k]: { on: v.team[k].on !== false, extra: cut(v.team[k].extra, 600), effort: ['low', 'medium', 'high'].includes(v.team[k].effort) ? v.team[k].effort : 'medium' } };

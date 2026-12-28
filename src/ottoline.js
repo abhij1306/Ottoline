@@ -4,6 +4,7 @@ import { Bench, int, list, obj, str } from './bench.js';
 import { Book, refsIn } from './book.js';
 import { ACCUSES, checkText, CREW, finishDefence, finishFindings, hire, RULES, TOOLSETS } from './crew.js';
 import { monthOf } from './figures.js';
+import { testQuarters } from './tests.js';
 
 export const READERS = {
   investor: 'someone deciding whether to own part of the company. They care most about whether profit is real, repeatable and theirs.',
@@ -20,10 +21,13 @@ export const onDuty = (s) => Object.entries(crewOf(s)).filter(([k]) => s.team?.[
 
 /** Holds one examination to its own limit. */
 export class Till {
-  constructor(limit, stop) { Object.assign(this, { limit, stop, usd: 0, by: {} }); }
-  check() { if (this.stop?.()) throw Object.assign(new Error('You stopped the examination.'), { code: 'stopped' }); if (this.usd >= this.limit) throw Object.assign(new Error(`This examination reached its limit of $${this.limit}.`), { code: 'money' }); }
+  constructor(limit, stop) { Object.assign(this, { limit, stop, usd: 0, by: {}, out: 0 }); }
+  /** Calls still out are counted at a typical cost, or several at once could slip past the limit together. */
+  hold(n) { this.out += n; }
+  /** Specialists may use two thirds of it. The rest is kept so the defence is heard and the report is written. */
+  check(helper) { if (this.stop?.()) throw Object.assign(new Error('You stopped the examination.'), { code: 'stopped' }); const usd = this.usd + this.out * 0.08; if (helper && usd >= this.limit * 0.7) throw new Error('The money set aside for specialists is used up.'); if (usd >= this.limit) throw Object.assign(new Error(`This examination reached its limit of $${this.limit}.`), { code: 'money' }); }
   add(who, usd) { this.usd += usd; this.by[who] = (this.by[who] ?? 0) + usd; }
-  low() { return this.usd > this.limit * 0.8; }
+  low(helper) { return this.usd > this.limit * (helper ? 0.55 : 0.85); }
 }
 
 export class Examination {
@@ -36,20 +40,23 @@ export class Examination {
   async easel() {
     const w = await this.bench.who(), e = w.figs.easel(this.settings.quarters), filed = new Map(w.figs.easel(this.settings.quarters, 'filed').lines.map((l) => [l.key, l]));
     // What the reader sees on the canvas is what was printed. What the lens shows is what each quarter was alone.
-    this.state.easel = { ends: e.ends, unit: 'USD', lines: e.lines.map((l) => ({ key: l.key, label: l.label, tag: l.tag, quarter: this.refs(w, l, 'quarter'), printed: this.refs(w, filed.get(l.key) ?? l, 'filed') })) }; this.saved(); return w;
+    const lines = e.lines.map((l) => { const quarter = this.refs(w, l, 'quarter'), year = this.refs(w, filed.get(l.key) ?? l, 'filed'); return { key: l.key, label: l.label, tag: l.tag, quarter, printed: quarter.map((id, i) => (id && this.book.entries[id].how === 'as filed' ? id : year[i])) }; });
+    const at = (k) => lines.find((l) => l.key === k), part = (g, s, i) => (g && s && this.book.entries[g].months === this.book.entries[s].months ? this.book.sum(`Gross margin, ${this.book.entries[g].label.split(', ').at(-1)}`, `${g} / ${s} * 100`, '%').id : null), g = at('gross_profit'), s = at('sales');
+    if (g && s) lines.splice(lines.indexOf(g) + 1, 0, { key: 'gross_margin', label: 'Gross margin', quarter: g.quarter.map((id, i) => part(id, s.quarter[i])), printed: g.printed.map((id, i) => part(id, s.printed[i])) });
+    this.state.easel = { ends: e.ends, lines }; this.state.tests = testQuarters(w.figs, this.book, { quarters: Math.max(9, e.ends.length) }); this.saved(); return w;
   }
   refs(w, l, view) { return l.values.map((v) => v && this.book.filed(w.figs.name, `${l.label}, ${v.months ? `${v.months === 3 ? 'quarter' : `${v.months} months`} to` : 'at end of'} ${monthOf(v.end)}`, v, { cik: w.figs.cik, tag: l.tag, view }).id); }
 
-  async run({ focus = '', past = [] } = {}) {
+  async run({ focus = '', past = [], resumed = false } = {}) {
     const { state, settings } = this, crew = crewOf(settings), duty = onDuty(settings).filter(([k]) => k !== 'defence'), defend = settings.team?.defence?.on !== false; this.note('ottoline', 'does', `puts ${state.company.name} on the easel`);
-    const w = await this.easel(), tests = settings.team?.raking?.on !== false ? undefined : null; let files = [];
+    const w = await this.easel(); let files = [];
     if (this.box) files = await this.box.caseFiles(state.company.name).catch((e) => { this.note('ottoline', 'snag', `Box: ${e.message}`); return []; });
     const canUse = duty.filter(([, m]) => m.needs !== 'files' || files.length), facts = this.bench.tools(), wanted = [];
     const dispatch = async ({ specialist, task }) => {
       const member = Object.fromEntries(canUse)[specialist]; if (!member) throw new Error(`${specialist} is not on duty. On duty: ${canUse.map(([k]) => k).join(', ')}`);
       const seat = (state.team[specialist] = { ...state.team[specialist], doing: 'working', task }); this.note('ottoline', 'sends', `${member.name}: ${task}`);
       try {
-        const agent = (this.agents[specialist] ??= hire(specialist, member, { bench: this.bench, mind: this.mind, till: this.till, settings, note: (...a) => this.note(...a), finish: finishFindings(specialist, { book: this.book, findings: state.findings }) }));
+        const agent = (this.agents[specialist] ??= hire(specialist, member, { bench: this.bench, mind: this.mind, till: this.till, settings, note: (...a) => this.note(...a), finish: finishFindings(specialist, { book: this.book, findings: state.findings }), cap: (settings.limit * 0.65) / Math.max(1, canUse.length) }));
         const r = await agent.work(`${this.context(w)}\n\nYour part, from Ottoline: ${task}`); seat.doing = 'done'; seat.holds = r.holds; seat.not_done = r.not_done; seat.note = r.note; return r;
       } catch (e) { seat.doing = 'stopped'; seat.note = e.message; throw e; } finally { this.saved(); }
     };
@@ -67,12 +74,14 @@ export class Examination {
       ],
       finish: this.reportTool(defend),
     });
-    const report = await lead.work(`${this.context(w)}\n\nThe reader is ${READERS[settings.reader] ?? READERS.investor}\nAnything worth less than ${settings.materiality}% of a quarter’s sales is too small to raise, unless what matters about it is not its size.\n${focus ? `The owner asks you to look at this first: ${focus}\n` : ''}${settings.rules?.length ? `The owner’s standing instructions:\n${settings.rules.map((r) => `- ${r}`).join('\n')}\n` : ''}${past.length ? `What the owner has already ruled on for this company:\n${past.map((p) => `- "${p.title}": ${p.ruling}${p.why ? ` (${p.why})` : ''}`).join('\n')}\nDo not raise something they called explained or not important again unless the figures have moved. Say what became of anything they wanted watched.\n` : ''}${files.length ? `The owner put these files in the case folder: ${files.map((f) => f.name).join(', ')}.` : 'There are no private case files.'}\n\nOn duty:\n${canUse.map(([k, m]) => `- ${k} (${m.name}): ${m.does}`).join('\n')}\n\nThe filed figures by quarter, in millions of dollars:\n${this.table()}\n\nThe latest filings:\n${w.company.filings.filter((f) => /^(10-|8-K|DEF 14A|NT )/.test(f.form)).slice(0, 14).map((f) => `${f.id} ${f.form}${f.items ? ` (${f.items})` : ''} filed ${f.filed}`).join('\n')}\n\nLook at the figures and decide what this company needs. Not everyone has to be sent.`);
+    const report = await lead.work(`${this.context(w)}\n\nThe reader is ${READERS[settings.reader] ?? READERS.investor}\nAnything worth less than ${settings.materiality}% of a quarter’s sales is too small to raise, unless what matters about it is not its size.\n${focus ? `The owner asks you to look at this first: ${focus}\n` : ''}${settings.rules?.length ? `The owner’s standing instructions:\n${settings.rules.map((r) => `- ${r}`).join('\n')}\n` : ''}${past.length ? `What the owner has already ruled on for this company:\n${past.map((p) => `- "${p.title}": ${p.ruling}${p.why ? ` (${p.why})` : ''}`).join('\n')}\nDo not raise something they called explained or not important again unless the figures have moved. Say what became of anything they wanted watched.\n` : ''}${files.length ? `The owner put these files in the case folder: ${files.map((f) => f.name).join(', ')}.` : 'There are no private case files.'}\n\nOn duty:\n${canUse.map(([k, m]) => `- ${k} (${m.name}): ${m.does}`).join('\n')}\n\nThe filed figures by quarter, in millions of dollars:\n${this.table()}\n\nWhat the standard tests, run by code, say:\n${state.tests.map((t) => `${t.test}: ${t.result}. ${t.detail ?? t.why}`).join('\n')}\n\nThe latest filings:\n${w.company.filings.filter((f) => /^(10-|8-K|DEF 14A|NT )/.test(f.form)).slice(0, 14).map((f) => `${f.id} ${f.form}${f.items ? ` (${f.items})` : ''} filed ${f.filed}`).join('\n')}${resumed ? this.soFar() : ''}\n\nLook at the figures and decide what this company needs. Not everyone has to be sent.`);
     state.report = report; this.note('ottoline', 'does', 'hangs the condition report'); return report;
   }
+  /** An examination that was cut short goes on from the work already handed in. */
+  soFar() { const f = Object.values(this.state.findings); return `\n\nThis examination was cut short and is now going on. Specialists you sent before no longer remember it, and what they handed in stands:\n${Object.entries(this.state.team).map(([k, t]) => `${k}: ${t.doing}. ${t.note ?? ''}`).join('\n')}\n${f.map((x) => `\n${x.id}: ${x.title}\n${x.says}\nQuestion: ${x.question}${x.defence ? `\nThe defence (${x.defence.weight}): ${x.defence.says}` : ''}`).join('\n')}\n\nSend out only those whose work is still missing and needed.`; }
   context(w) { return `The company is ${w.company.name} (${w.company.ticker}), ${w.company.trade}. Its year ends ${w.company.yearEnd?.replace(/(..)(..)/, '$2/$1 (day/month)')}. Today is ${new Date().toISOString().slice(0, 10)}. The newest quarter filed ended ${this.state.easel.ends.at(-1)}.${this.settings.sisters?.length ? ` The owner wants it compared with: ${this.settings.sisters.join(', ')}.` : ''}`; }
   line(id) { const e = this.book.entries[id]; return `${id} ${e.label} = ${e.text ? `“${e.text.slice(0, 200)}”` : `${e.value} ${e.unit}`}`; }
-  table() { const m = (id) => (id ? `${Math.round(this.book.entries[id].value / 1e6)} [${id}]` : '–'); return [`line | ${this.state.easel.ends.map(monthOf).join(' | ')}`, ...this.state.easel.lines.map((l) => `${l.label} | ${l.quarter.map(m).join(' | ')}`)].join('\n'); }
+  table() { const m = (id) => { const e = this.book.entries[id]; return e ? `${e.unit === '%' ? `${e.value.toFixed(1)}%` : Math.round(e.value / 1e6)} [${id}]` : '–'; }; return [`line | ${this.state.easel.ends.map(monthOf).join(' | ')}`, ...this.state.easel.lines.map((l) => `${l.label} | ${l.quarter.map(m).join(' | ')}`)].join('\n'); }
 
   reportTool(defend) {
     const { state, book } = this;

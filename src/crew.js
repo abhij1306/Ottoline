@@ -73,8 +73,8 @@ export function finishDefence({ book, findings, wanted }) {
     },
   };
 }
-export function hire(key, member, { bench, mind, till, settings, note, finish }) {
+export function hire(key, member, { bench, mind, till, settings, note, finish, cap }) {
   const all = bench.tools(), extra = settings.team?.[key]?.extra;
-  return new Agent({ mind, till, note: (kind, text) => note(key, kind, text), name: member.name, effort: settings.team?.[key]?.effort ?? 'medium', turns: 14, tools: member.tools.filter((t) => all[t]).map((t) => ({ name: t, ...all[t] })), finish,
-    system: `You are ${member.name}, a specialist in a studio that examines company accounts the way a conservator examines a painting. Ottoline leads the studio and has given you one part of the work. You work alone and she sees only what you hand in.\n\n${member.brief}${extra ? `\n\nThe owner adds: ${extra}` : ''}\n\n${RULES}\n\nWork quickly: ask for several things at once when they do not depend on each other, and stop when more reading would not change what you hand in.` });
+  return new Agent({ mind, till, note: (kind, text) => note(key, kind, text), name: member.name, effort: settings.team?.[key]?.effort ?? 'medium', turns: 10, cap, tools: member.tools.filter((t) => all[t]).map((t) => ({ name: t, ...all[t] })), finish,
+    system: `You are ${member.name}, a specialist in a studio that examines company accounts the way a conservator examines a painting. Ottoline leads the studio and has given you one part of the work. You work alone and she sees only what you hand in.\n\n${member.brief}${extra ? `\n\nThe owner adds: ${extra}` : ''}\n\n${RULES}\n\nWork quickly: ask for several things at once when they do not depend on each other, read only the passages you need, and stop when more reading would not change what you hand in. You have about eight rounds of work.` });
 }
