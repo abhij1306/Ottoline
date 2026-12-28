@@ -26,12 +26,12 @@ const door = (owner) => createServer(async (req, res) => {
     if (req.method === 'GET') {
       if (FILES[pathname]) { const [f, type] = FILES[pathname]; return send(res, 200, await readFile(new URL(`./public/${f}`, import.meta.url)), type); }
       if (pathname === '/api/studio') return send(res, 200, await studio.view(owner));
-      if (pathname === '/api/exam') { const e = studio.exam(q.get('id')); if (!owner && (e.status !== 'done' || !studio.company(e.company.cik).open)) return send(res, 404, { error: 'That is not on show.' });
+      if (pathname === '/api/exam') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' });
         const { book, log = [], ...rest } = e, from = Math.max(0, +q.get('from') || 0); if (owner) return send(res, 200, { ...rest, book, log: log.slice(from), logged: log.length });
         // Visitors see the examination, but not the owner's rulings, Box files or costs.
         const { rulings, filed, box_problem, spent, focus, settings, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who)) }), logged: log.length }); }
       if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner));
-      if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.company(e.company.cik).open) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
+      if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
       if (pathname === '/health') return send(res, 200, { ok: true });
     } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await drop(req, q));
     } else if (req.method === 'POST' && pathname === '/api/ask') {

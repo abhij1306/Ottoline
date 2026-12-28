@@ -46,6 +46,7 @@ A language model that writes numbers will sooner or later write a wrong one. So 
 
 - Every filed figure, quotation and calculation goes into an **evidence book** with a reference such as `F95`. Code does the arithmetic.
 - A finding is refused if it contains a figure that is not in the evidence it cites, if a quotation is not word for word in the filing, or if it accuses anyone.
+- **A proofreader** who has not seen the work holds every sentence against the source it cites. In one examination of 74 texts it found two references swapped between two findings, both to real quotations, and put them right.
 - The workspace has a box called **"Try to get a wrong number past her"**. It runs that same check on whatever you type.
 - The studio tab replays each examination from the real log.
 
