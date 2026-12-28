@@ -53,7 +53,7 @@ const hides = () => $('#tip').hidePopover(), noted = (label, text, cls) => h(`bu
 const q = (text) => noted('?', text, 'q');
 /** Explains each word of accounting where it first appears. */
 const termed = (text, seen = new Set()) => { let best; for (const [t, re, d] of WORDS) { if (seen.has(t)) continue; const m = re.exec(text); if (m && (!best || m.index < best.i)) best = { i: m.index, m: m[0], t, d }; } if (!best) return text; seen.add(best.t); return [text.slice(0, best.i), noted(best.m, best.d, 'term'), termed(text.slice(best.i + best.m.length), seen)]; };
-const told = (text, from, seen) => String(text ?? '').split(/(\[[FSQB]\d+(?:\s*,\s*[FSQB]\d+)*\])/).map((p) => (/^\[[FSQB]\d/.test(p) ? p.slice(1, -1).split(/\s*,\s*/).map((id) => chip(id, from)) : seen ? termed(p, seen) : p));
+const told = (text, from, seen) => String(text ?? '').replace(/ (?=\[[FSQB]\d)/g, '\u00a0').split(/(\[[FSQB]\d+(?:\s*,\s*[FSQB]\d+)*\])/).map((p) => (/^\[[FSQB]\d/.test(p) ? p.slice(1, -1).split(/\s*,\s*/).map((id) => chip(id, from)) : seen ? termed(p, seen) : p));
 const paras = (text, seen = new Set()) => String(text ?? '').split(/\n+/).filter(Boolean).map((p) => h('p', told(p, undefined, seen)));
 function slip(id, from) {
   const B = from ?? book(), d = $('#slip'); let depth = 0;
