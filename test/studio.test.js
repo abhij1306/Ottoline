@@ -72,3 +72,8 @@ test('a ledger over two files: dates the British way, the total row, and repeats
   const b = new Book(), t = testLedger([{ file: { id: '1', name: 'jul.csv' }, sheet: { name: 'jul', rows: jul } }, { file: { id: '2', name: 'aug.csv' }, sheet: { name: 'aug', rows: aug } }], guessColumns({ rows: jul }), b), of = (n) => t.tests.find((x) => x.test === n);
   assert.equal(t.rows, 7); assert.equal(t.dates, 'day first'); assert.equal(t.entries[4].date, '2026-08-04'); assert.equal(of('Entered twice').count, 2); assert.match(of('Entered twice').detail, /1 of them across two files. The repeats come to 1200/); assert.match(of('The total adds up').detail, /difference of 50\b/);
 });
+
+test('invoice and row numbers are names, not figures', () => {
+  assert.deepEqual(figuresIn('invoices 605 and 608, numbers 0000046573 and 0000046977, in rows 256 and 257').map((f) => f.text), []);
+  assert.deepEqual(figuresIn('invoice 605 was for £1,200 and the number 608 million stands').map((f) => f.value), [1200, 608e6]);
+});

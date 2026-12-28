@@ -43,6 +43,8 @@ const MONTH = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|
 /** The figures a sentence states. Dates, note numbers, form names and small counts are not figures. */
 export function figuresIn(text) {
   const t = text.replace(/\[[^\]]*\]/g, ' ').replace(/https?:\S+/g, ' ')
+    // Invoice and row numbers are names, not amounts.
+    .replace(/\b(?:invoices?|references?|vouchers?|numbers?|numbered|rows?|nos?\.)((?:\s*(?:,|and|to|or|numbers?|&)?\s*#?[A-Z]*-?\d[\dA-Z/-]*(?![\d,.]*\s*(?:%|million|billion|thousand|points?|times|days)))+)/gi, ' ').replace(/\b0\d{4,}\b/g, ' ')
     .replace(/\b(?:10-[KQ]|8-K|20-F|6-K|Form \d+|Item \d+[A-C]?(?:\.\d+)?|Notes? \d+(?:\s*(?:,|and|to)\s*\d+)*|ASC [\d-]+|ASU [\d-]+|p(?:assage|\.)? ?\d+|Level [123]|Section \d+(?:\([a-z]\))?)/gi, ' ')
     .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)? (?:${MONTH})\\b`, 'gi'), ' ').replace(new RegExp(`\\b(?:${MONTH})\\.? \\d{1,2}(?:,? \\d{4})?\\b(?!\\s*(?:%|million|billion))`, 'gi'), ' ')
     .replace(/\b(?:19|20)\d\d(?:[-/–]\d{2,4})?\b/g, ' ').replace(/\b(?:FY|Q[1-4])\s?\d*\b/gi, ' ').replace(/\b[A-Za-z]+-?\d+[A-Za-z]*\b/g, ' ');
