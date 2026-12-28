@@ -1,0 +1,80 @@
+// The agents' minds. Each agent is a separate Claude conversation with its own brief and tools.
+// Claude is reached through the Sprite's connector, so there is no key here. Every call is priced and kept under two limits.
+import Anthropic from '@anthropic-ai/sdk';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+
+export const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-6';
+// Dollars per million tokens: read, written to cache, read from cache, answered.
+const PRICES = { 'claude-opus-5-6': [4, 5, 0.2, 20], 'claude-sonnet-5-6': [2, 2.5, 0.1, 10] };
+export const priceOf = (u, model = MODEL) => { const p = PRICES[model] ?? PRICES['claude-opus-5-6']; return ((u.input_tokens ?? 0) * p[0] + (u.cache_creation_input_tokens ?? 0) * p[1] + (u.cache_read_input_tokens ?? 0) * p[2] + (u.output_tokens ?? 0) * p[3]) / 1e6; };
+
+/** All that has ever been spent, kept in a file so a restart can't forget it. */
+export class Purse {
+  constructor(file, limit) { Object.assign(this, { file, limit, line: Promise.resolve() }); }
+  async read() { try { return JSON.parse(await readFile(this.file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return { usd: 0, calls: 0 }; throw e; } }
+  async check() { const { usd } = await this.read(), limit = await this.limit(); if (usd >= limit) throw Object.assign(new Error(`The studio has used its whole AI allowance of $${limit}. Raise it in Settings to go on.`), { code: 'money' }); }
+  add(usd) { return (this.line = this.line.then(async () => { const s = await this.read(); s.usd += usd; s.calls++; await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); })); }
+}
+
+export class Mind {
+  constructor({ client, purse, model = MODEL }) { Object.assign(this, { client, purse, model }); }
+  static over(base, purse) { return new Mind({ client: new Anthropic({ baseURL: base, apiKey: 'added-by-the-connector', maxRetries: 3 }), purse }); }
+  async turn({ system, tools, messages, effort = 'medium' }) {
+    await this.purse.check(); let r;
+    for (let again = 0; ; again++) try {
+      // If a safety check stops a request by mistake, another Claude model answers it instead of ending the examination.
+      r = await this.client.beta.messages.stream({
+        model: this.model, max_tokens: 32_000, system, tools, messages, output_config: { effort }, thinking: { type: 'adaptive', display: 'updates' },
+        cache_control: { type: 'ephemeral' }, fallbacks: 'default', betas: ['server-side-fallback-2026-07-01', 'thinking-display-updates-2026-08-18'],
+      }).finalMessage(); break;
+    } catch (e) {
+      if (/spend|billing|credit balance|usage limit/i.test(e.message)) throw Object.assign(new Error('The Claude account has reached its own spending cap or credit.'), { code: 'money' });
+      if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw Object.assign(new Error('Claude refused the connection. Check the Anthropic connector on Fly.io.'), { code: 'fatal' });
+      if (e instanceof Anthropic.APIError || again > 1) throw new Error(`Claude could not answer: ${String(e.message).slice(0, 300)}`);
+    }
+    const usd = priceOf(r.usage, this.model); await this.purse.add(usd); return { message: r, usd };
+  }
+}
+
+/** Checks what a model sent against the tool's schema. Returns the first problem, or nothing. */
+export function misfit(schema, v, at = 'the input') {
+  const kind = Array.isArray(v) ? 'array' : v === null ? 'null' : Number.isInteger(v) && schema.type === 'integer' ? 'integer' : typeof v;
+  if (schema.type && schema.type !== kind) return `${at} should be ${schema.type}, not ${kind}`;
+  if (schema.enum && !schema.enum.includes(v)) return `${at} should be one of ${schema.enum.join(', ')}`;
+  if (kind === 'array') for (const [i, x] of v.entries()) { const p = schema.items && misfit(schema.items, x, `${at}[${i}]`); if (p) return p; }
+  if (kind === 'object') { for (const k of schema.required ?? []) if (v[k] === undefined) return `${at} is missing ${k}`; for (const [k, x] of Object.entries(v)) { const p = schema.properties?.[k] && misfit(schema.properties[k], x, `${at}.${k}`); if (p) return p; } }
+}
+
+const show = (r) => { if (r?.blocks) return r.blocks; const t = typeof r === 'string' ? r : JSON.stringify(r); return t.length > 24_000 ? `${t.slice(0, 24_000)}\n[cut here: ask for less at a time]` : t; };
+
+/** One agent at work. It thinks, picks tools, reads what comes back, and goes on until its finishing tool accepts the work. */
+export class Agent {
+  constructor({ mind, name, system, tools, finish, effort, turns = 16, till, note = () => {} }) { Object.assign(this, { mind, name, system, tools, finish, effort, turns, till, note, messages: [], usd: 0 }); }
+  async work(task) {
+    // The conversation only ever grows, so an agent sent back to its work still remembers all of it.
+    this.push(task); const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
+    for (let n = 1; n <= this.turns + 4; n++) {
+      this.till?.check(); const { message: m, usd } = await this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort }); this.usd += usd; this.till?.add(this.name, usd);
+      if (m.stop_reason === 'refusal') throw new Error(`Claude declined this part of the work${m.stop_details?.explanation ? `: ${m.stop_details.explanation}` : '.'}`);
+      if (m.stop_reason === 'max_tokens') throw new Error('The answer was cut off.');
+      this.messages.push({ role: 'assistant', content: m.content });
+      for (const b of m.content) { const t = b.type === 'thinking' ? b.thinking : b.type === 'text' ? b.text : ''; if (t?.trim()) this.note('says', t.trim()); }
+      const calls = m.stop_reason === 'tool_use' ? m.content.filter((b) => b.type === 'tool_use') : [], late = n >= this.turns || this.till?.low();
+      if (!calls.length) { this.push(`Use a tool. When the work is done, call ${this.finish.name}.`); continue; }
+      let done; const back = await Promise.all(calls.map(async (c) => {
+        try {
+          const tool = all.find((t) => t.name === c.name); if (!tool) throw new Error(`There is no tool called ${c.name}.`);
+          if (late && n > this.turns + 1 && tool !== this.finish) throw new Error(`There is no time left for more work. Call ${this.finish.name} with what you have.`);
+          const wrong = misfit(tool.input_schema, c.input); if (wrong) throw new Error(wrong);
+          this.note('does', tool.say?.(c.input) ?? c.name.replaceAll('_', ' ')); const r = await tool.run(c.input, this); if (tool === this.finish) done = { value: r };
+          return { type: 'tool_result', tool_use_id: c.id, content: show(r ?? 'Done.') };
+        } catch (e) { if (['money', 'fatal', 'stopped'].includes(e.code)) throw e; this.note('snag', `${c.name.replaceAll('_', ' ')}: ${e.message.slice(0, 300)}`); return { type: 'tool_result', tool_use_id: c.id, is_error: true, content: e.message.slice(0, 3000) }; }
+      }));
+      this.messages.push({ role: 'user', content: late && !done ? [...back, { type: 'text', text: `Time is nearly up. Call ${this.finish.name} now with what you have, and say what you did not get to.` }] : back });
+      if (done) return done.value;
+    }
+    throw new Error(`${this.name} ran out of time without finishing.`);
+  }
+  push(text) { const last = this.messages.at(-1); if (last?.role === 'user') last.content = [...[].concat(typeof last.content === 'string' ? { type: 'text', text: last.content } : last.content), { type: 'text', text }]; else this.messages.push({ role: 'user', content: text }); }
+}

@@ -1,0 +1,35 @@
+// Two doors. The owner's door does everything and stays private on Fly.io. The visitors' door only shows what the owner opened.
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { Studio } from './src/studio.js';
+
+const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/YoungSerif.woff2': ['YoungSerif.woff2', 'font/woff2'], '/AlbertSans.woff2': ['AlbertSans.woff2', 'font/woff2'] };
+const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { ...HEADERS, 'content-type': `${type}; charset=utf-8`, 'cache-control': type.startsWith('font') ? 'max-age=604800' : 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+const bodyOf = async (req) => { let s = ''; for await (const c of req) if ((s += c).length > 100_000) throw new Error('That is too long.'); return JSON.parse(s || '{}'); };
+
+const DO = {
+  look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus }) => studio.examine(cik, focus), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
+  rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), open: ({ cik, open }) => studio.show(cik, open), porter: () => studio.porter(),
+};
+const door = (owner) => createServer(async (req, res) => {
+  try {
+    const { pathname, searchParams: q } = new URL(req.url, 'http://x');
+    if (req.method === 'GET') {
+      if (FILES[pathname]) { const [f, type] = FILES[pathname]; return send(res, 200, await readFile(new URL(`./public/${f}`, import.meta.url)), type); }
+      if (pathname === '/api/studio') return send(res, 200, await studio.view(owner));
+      if (pathname === '/api/exam') { const e = studio.exam(q.get('id')); if (!owner && (e.status !== 'done' || !studio.company(e.company.cik).open)) return send(res, 404, { error: 'That is not on show.' });
+        const { book, log = [], ...rest } = e, from = Math.max(0, +q.get('from') || 0); if (owner) return send(res, 200, { ...rest, book, log: log.slice(from), logged: log.length });
+        // Visitors see the examination, but not the owner's rulings, Box files or costs.
+        const { rulings, filed, box_problem, spent, focus, settings, ...open } = rest; return send(res, 200, { ...open, book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => l.who !== 'ledger'), logged: log.length }); }
+      if (pathname === '/health') return send(res, 200, { ok: true });
+    } else if (req.method === 'POST' && owner && DO[pathname.slice(5)] && pathname.startsWith('/api/')) {
+      // A page on another site must not be able to press the owner's buttons.
+      if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
+      return send(res, 200, (await DO[pathname.slice(5)](await bodyOf(req))) ?? { ok: true });
+    }
+    send(res, 404, { error: 'There is nothing here.' });
+  } catch (e) { send(res, 400, { error: e.message }); }
+});
+door(true).listen(OWNER); door(false).listen(VISITOR); console.log(`Owner on ${OWNER}, visitors on ${VISITOR}`);

@@ -1,0 +1,102 @@
+// The studio: what is on the wall, the settings, one job at a time, and the night porter who waits for new filings.
+import { execFile } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Box } from './box.js';
+import { Mind, Purse } from './claude.js';
+import { discover } from './connectors.js';
+import { TOOLSETS } from './crew.js';
+import { crewOf, Examination, READERS } from './ottoline.js';
+import { reportFiles } from './report.js';
+import { Sec } from './sec.js';
+
+const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 3.5, allowance: 9.5, box: true, porter: { on: false, begins: false } };
+export const RULINGS = ['Explained', 'Ask them', 'Keep watching', 'Not important'];
+const cut = (v, n) => String(v ?? '').trim().slice(0, n), num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+/** A Sprite sleeps after 30 quiet seconds, even in the middle of a job. This holds it awake and lets go at the end. */
+const awake = (...a) => execFile('sprite-env', ['keep-awake', ...a], () => {});
+
+export class Studio {
+  constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box } = {}) {
+    Object.assign(this, { root, connect, fixed: { mind, box }, job: null }); for (const d of ['companies', 'exams']) mkdirSync(join(root, d), { recursive: true });
+    this.purse = new Purse(join(root, 'spent.json'), () => this.settings().allowance); this.sec = sec ?? new Sec({ dir: join(root, 'cache'), contact: () => this.read('contact.json')?.email });
+    // A restart in the middle of a job leaves it half done. Say so instead of showing it as still running.
+    for (const e of this.exams()) if (e.status === 'working') this.write(`exams/${e.id}.json`, { ...this.read(`exams/${e.id}.json`), status: 'stopped', problem: 'The studio restarted before this was finished.' });
+  }
+  read(f) { try { return JSON.parse(readFileSync(join(this.root, f), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
+  write(f, v) { const p = join(this.root, f); writeFileSync(`${p}.new`, JSON.stringify(v)); renameSync(`${p}.new`, p); return v; }
+  settings() { return { ...DEFAULTS, ...this.read('settings.json') }; }
+  company(cik) { if (!/^\d{10}$/.test(cik ?? '')) throw new Error('Which company?'); const c = this.read(`companies/${cik}.json`); if (!c) throw new Error('That company is not on the wall.'); return c; }
+  companies() { return readdirSync(join(this.root, 'companies')).filter((f) => f.endsWith('.json')).map((f) => this.read(`companies/${f}`)).sort((a, b) => (a.hung < b.hung ? 1 : -1)); }
+  exams() { return readdirSync(join(this.root, 'exams')).filter((f) => f.endsWith('.json')).map((f) => { const { id, company, started, status, problem, focus } = this.read(`exams/${f}`); return { id, cik: company.cik, started, status, problem, focus }; }).sort((a, b) => (a.started < b.started ? 1 : -1)); }
+  exam(id) { if (!/^[\w-]{5,60}$/.test(id ?? '')) throw new Error('Which examination?'); const live = this.job?.state?.id === id ? this.job.state : this.read(`exams/${id}.json`); if (!live) throw new Error('There is no such examination.'); return live; }
+
+  async tools() {
+    const c = this.fixed.mind ? {} : await this.connect(), base = c.anthropic; if (!this.fixed.mind && !base) throw new Error('Ottoline has no mind yet. Connect Anthropic to this Sprite on Fly.io.');
+    return { mind: this.fixed.mind ?? Mind.over(base, this.purse), box: this.settings().box ? (this.fixed.box ?? (c.box ? new Box({ base: c.box }) : null)) : null };
+  }
+  begin(kind, cik, work) {
+    if (this.job) throw new Error('Ottoline is busy with one thing already. She will be free when it is done.'); const job = (this.job = { kind, cik, stop: false, started: new Date().toISOString() }); awake('--for', '45m');
+    job.done = work(job).catch((e) => { job.problem = e.message; console.error(kind, e.code ?? '', e.message); }).finally(() => { this.job = null; if (this.next) { const n = this.next; this.next = null; n(); } else awake('--release'); }); return job;
+  }
+  async hang(ticker) { const [hit] = /^\d{10}$/.test(ticker) ? [{ cik: ticker }] : await this.sec.lookUp(ticker); if (!hit) throw new Error('The SEC has no company by that name.'); const old = this.read(`companies/${hit.cik}.json`); if (old) return old; const c = await this.sec.company(hit.cik); return this.write(`companies/${hit.cik}.json`, { cik: c.cik, name: c.name, ticker: c.ticker, trade: c.trade, hung: new Date().toISOString(), seen: c.filings[0]?.id, rulings: [], chat: [], news: [], open: false }); }
+
+  examine(cik, focus = '') {
+    const c = this.company(cik), settings = this.settings(), id = `${c.ticker.toLowerCase() || 'co'}-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, state = { id, company: { cik, name: c.name, ticker: c.ticker }, focus: cut(focus, 600), started: new Date().toISOString(), status: 'working', settings: { reader: settings.reader, materiality: settings.materiality, limit: settings.limit } }; let last = 0;
+    const save = () => this.write(`exams/${id}.json`, state);
+    this.begin('examination', cik, async (job) => {
+      job.state = state; save();
+      try {
+        const x = new Examination({ ...(await this.tools()), sec: this.sec, settings, state, stop: () => job.stop, saved: () => { if (Date.now() - last > 1500) { last = Date.now(); state.spent = x?.till ? { usd: x.till.usd, by: x.till.by } : {}; save(); } } });
+        try { await x.run({ focus: state.focus, past: c.rulings.slice(-20) }); } finally { state.spent = { usd: x.till.usd, by: x.till.by }; }
+        state.status = 'done'; const now = this.company(cik); this.write(`companies/${cik}.json`, { ...now, news: [], seen: (await this.sec.company(cik)).filings[0]?.id ?? now.seen }); save(); await this.fileInBox(state, x.box);
+      } catch (e) { state.status = 'stopped'; state.problem = e.message; throw e; } finally { save(); }
+    }); return { id };
+  }
+  async fileInBox(state, box) {
+    if (!box || !state.report) return; try { state.filed = []; for (const f of reportFiles(state, state.rulings)) state.filed.push(await box.file(state.company.name, f.name, f.data, f.type)); state.log?.push({ at: new Date().toISOString(), who: 'ottoline', kind: 'does', text: 'files the report and its evidence in Box' }); } catch (e) { state.box_problem = e.message; }
+  }
+  /** The owner rules on a finding. Rulings are remembered and read at the next examination of the same company. */
+  async rule(id, finding, ruling, why = '') {
+    const s = this.exam(id), f = s.findings?.[finding]; if (!f || !s.report) throw new Error('There is no such finding.'); if (ruling && !RULINGS.includes(ruling)) throw new Error('Choose one of the four rulings.'); s.rulings ??= {};
+    if (ruling) s.rulings[finding] = { ruling, why: cut(why, 400), at: new Date().toISOString() }; else delete s.rulings[finding]; this.write(`exams/${id}.json`, s);
+    const c = this.company(s.company.cik); c.rulings = [...c.rulings.filter((r) => !(r.exam === id && r.finding === finding)), ...(ruling ? [{ exam: id, finding, title: f.title, ruling, why: cut(why, 400) }] : [])].slice(-60); this.write(`companies/${c.cik}.json`, c); return s.rulings;
+  }
+  async refile(id) { const s = this.exam(id), { box } = await this.tools(); if (!box) throw new Error('Box is not connected, or is switched off in Settings.'); delete s.box_problem; await this.fileInBox(s, box); this.write(`exams/${id}.json`, s); if (s.box_problem) throw new Error(s.box_problem); return s.filed; }
+
+  talk(cik, words) {
+    const c = this.company(cik), text = cut(words, 2000); if (!text) throw new Error('Say something first.'); const latest = this.exams().find((e) => e.cik === cik && e.status === 'done') ?? this.exams().find((e) => e.cik === cik), s = latest ? this.exam(latest.id) : { company: { cik, name: c.name, ticker: c.ticker } };
+    const add = (who, t, more) => { const now = this.company(cik); now.chat = [...now.chat, { who, text: t, at: new Date().toISOString(), ...more }].slice(-80); this.write(`companies/${cik}.json`, now); }, chat = c.chat;
+    const job = this.begin('talk', cik, async (job) => {
+      add('owner', text); let again = null; job.state = undefined;
+      try { const x = new Examination({ ...(await this.tools()), sec: this.sec, settings: { ...this.settings(), limit: 0.8 }, state: s, stop: () => job.stop, saved: () => { job.doing = s.log.at(-1)?.text; } }), before = s.log.length;
+        const r = await x.talk(text, { chat, change: (i) => { const v = this.settings(), team = { ...v.team }; for (const [ks, on] of [[i.switch_on, true], [i.switch_off, false]]) for (const k of ks ?? []) team[k] = { ...team[k], on }; this.save({ ...(i.reader && { reader: i.reader }), ...(i.materiality !== undefined && { materiality: i.materiality }), ...(i.sisters && { sisters: i.sisters }), team, ...(i.add_rule && { rules: [...v.rules, i.add_rule] }) }); return 'Changed. It counts from the next examination.'; }, begin: ({ focus }) => { again = focus ?? ''; return 'It will start when this reply is sent.'; } });
+        s.log.length = before; add('ottoline', r, { book: Object.fromEntries([...new Set([...r.matchAll(/[FSQB]\d+/g)].map((m) => m[0]))].map((k) => [k, s.book[k]])) }); if (latest) this.write(`exams/${latest.id}.json`, s); if (again !== null) this.next = () => { try { this.examine(cik, again); } catch (e) { console.error(e.message); } };
+      } catch (e) { add('ottoline', `I could not answer that. ${e.message}`, { failed: true }); }
+    }); return { started: job.started };
+  }
+  stop() { if (this.job) this.job.stop = true; }
+
+  save(v) {
+    const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
+    if (Array.isArray(v.sisters)) n.sisters = v.sisters.map((x) => cut(x, 12).toUpperCase()).filter(Boolean).slice(0, 4); if (Array.isArray(v.rules)) n.rules = v.rules.map((x) => cut(x, 300)).filter(Boolean).slice(0, 20); if (typeof v.box === 'boolean') n.box = v.box; if (v.porter) n.porter = { on: !!v.porter.on, begins: !!v.porter.begins };
+    if (Array.isArray(v.own)) n.own = v.own.slice(0, 6).map((o, i) => ({ key: /^own\d+$/.test(o.key) ? o.key : `own${Date.now() % 1e7}${i}`, name: cut(o.name, 40), does: cut(o.does, 160), brief: cut(o.brief, 1500), toolsets: (o.toolsets ?? []).filter((t) => t in TOOLSETS) })).filter((o) => o.name && o.brief);
+    if (v.team) for (const k of Object.keys(crewOf(n))) if (v.team[k]) n.team = { ...n.team, [k]: { on: v.team[k].on !== false, extra: cut(v.team[k].extra, 600), effort: ['low', 'medium', 'high'].includes(v.team[k].effort) ? v.team[k].effort : 'medium' } };
+    if (typeof v.contact === 'string') { const email = v.contact.trim(); if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('That does not look like an email address.'); this.write('contact.json', { email }); } return this.write('settings.json', n);
+  }
+  show(cik, open) { const c = this.company(cik); c.open = !!open; return this.write(`companies/${cik}.json`, c); }
+  take(cik) { const c = this.company(cik); if (this.job?.cik === cik) throw new Error('She is working on that one.'); renameSync(join(this.root, `companies/${c.cik}.json`), join(this.root, `companies/${c.cik}.taken`)); }
+
+  /** The night porter reads the list of new filings. It costs nothing, and wakes Ottoline only if the owner said she may. */
+  async porter() {
+    const s = this.settings(), out = []; if (!s.porter.on) return ['The night porter is off.'];
+    for (const c of this.companies()) { const { filings } = await this.sec.company(c.cik, 0), n = filings.findIndex((f) => f.id === c.seen), fresh = filings.slice(0, n < 0 ? 0 : n).filter((f) => /^(10-[KQ]|NT |DEF 14A)/.test(f.form) || (f.form.startsWith('8-K') && /2\.02|4\.0[12]|5\.02|1\.0[35]|2\.0[56]/.test(f.items)));
+      if (filings[0] && filings[0].id !== c.seen) this.write(`companies/${c.cik}.json`, { ...this.company(c.cik), seen: filings[0].id, news: [...fresh.map(({ id, form, filed, items, url }) => ({ id, form, filed, items, url })), ...(c.news ?? [])].slice(0, 12) }); out.push(`${c.name}: ${fresh.length} new`);
+      if (s.porter.begins && fresh.some((f) => /^10-[KQ]/.test(f.form)) && !this.job) { this.examine(c.cik, `A new ${fresh.find((f) => /^10-/.test(f.form)).form} has arrived. What changed since the last one, and what became of what the owner wanted watched?`); await this.job?.done; } }
+    this.write('porter.json', { at: new Date().toISOString(), result: out }); return out;
+  }
+  async view(owner) {
+    const s = this.settings(), all = this.companies().filter((c) => owner || c.open), cik = new Set(all.map((c) => c.cik)), shown = this.exams().filter((e) => cik.has(e.cik) && (owner || e.status === 'done')), j = this.job && cik.has(this.job.cik) ? { kind: this.job.kind, cik: this.job.cik, id: this.job.state?.id, started: this.job.started, doing: owner ? this.job.doing : undefined } : null;
+    return { owner, companies: all.map(({ chat, rulings, seen, ...c }) => ({ ...c, ...(owner ? { chat, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), porter: this.read('porter.json') } : {}) };
+  }
+}

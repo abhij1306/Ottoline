@@ -1,0 +1,11 @@
+{
+  "name": "under-the-varnish",
+  "version": "0.1.0",
+  "description": "Ottoline leads a studio of agents that examine company accounts and show where every figure came from",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node server.js", "test": "node --test" },
+  "dependencies": { "@anthropic-ai/sdk": "^1.25.0" },
+  "license": "MIT"
+}
