@@ -7,8 +7,9 @@ const plain = (name) => name.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z
 
 /** Finds the largest run of files that hold one list with the same headings. */
 export async function findLedger(bench, files) {
+  const lists = files.filter((f) => /\.(csv|tsv|xlsx)$/i.test(f.name)), opened = new Map(lists.map((f) => [f.id, bench.caseFile(f.id).catch(() => null)]));
   const sets = new Map(); for (const f of files) {
-    if (!/\.(csv|tsv|xlsx)$/i.test(f.name)) continue; let open; try { open = await bench.caseFile(f.id); } catch { continue; }
+    if (!/\.(csv|tsv|xlsx)$/i.test(f.name)) continue; const open = await opened.get(f.id); if (!open) continue;
     for (const sheet of open.sheets ?? []) { const map = guessColumns(sheet); if (!map) continue; const k = JSON.stringify(map).toLowerCase(), s = sets.get(k) ?? { map, parts: [], n: 0 }; s.parts.push({ file: { id: open.id, name: open.name }, sheet }); s.n += sheet.rows.length; sets.set(k, s); }
   }
   return [...sets.values()].sort((a, b) => b.n - a.n)[0] ?? null;
