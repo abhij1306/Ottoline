@@ -22,6 +22,15 @@ function pairs(list, B = book(), each = false) {
   return rows.map((x) => { const top = !bars.includes(x) ? 0 : each ? Math.max(size(x.a), size(x.b)) || 1 : most[x.a.unit]; return h('div.pair', half(x.a, x.left_is, 'l', top), half(x.b, x.right_is, 'r', top)); });
 }
 
+/** A rule from the owner's papers on the left, word for word, and the payments that do not follow it on the right. */
+const passage = (e) => [e.before ? h('span', `… ${e.before} `) : null, h('mark', e.text), e.after ? h('span', ` ${e.after} …`) : null];
+function ruled(t, B) {
+  const p = t.sides, said = B[t.rule];
+  return [hero(p.first, p.second, [p.left, p.right], h('div.rule', h('button.l', { type: 'button', 'aria-label': `The rule: ${said.text}. See where this came from`, onclick: () => slip(t.rule, B) }, h('p', passage(said)), h('small', said.label.split(': ')[0])),
+    h('div.r', p.items.filter((x) => B[x.id]).map((x) => h('button', { type: 'button', onclick: () => slip(x.id, B) }, h('strong', shown(B[x.id])), h('small', x.is))), p.more ? h('p', `and ${num(p.more)} more`) : null))),
+    h('section.read', h('p.what', p.what), three(p.matters, p.innocent, p.question), h('div.acts', h('button.go', { type: 'button', onclick: copy(p.question, 'The question is copied.') }, 'Copy the question')))];
+}
+
 // ---------- what she found
 const DECIDE = { 'Ask them': 'I’ll ask them', Explained: 'It’s explained', 'Keep watching': 'Keep an eye on it', 'Not important': 'Not important' };
 /** Quick checks run in seconds without AI. Each one that stands out names its two sides, so it is shown like any finding. */
@@ -44,7 +53,7 @@ function finding(id) {
 /** Anyone may try to get a wrong number past the check that every finding went through. */
 const checker = (f) => { const t = h('textarea', { rows: 5, maxlength: 1500, 'aria-label': 'The finding, to change' }, bare(f.says)), out = h('p.verdict', { role: 'status' }); return h('details', h('summary', 'Try to get a wrong number past me'), t, h('button', { type: 'button', onclick: act(async () => { const { bad } = await ask(`check?id=${S.exam.id}&finding=${f.id}&text=${encodeURIComponent(t.value)}`); out.textContent = bad.length ? `Refused. Nothing in the evidence supports ${bad.join(', ')}.` : 'Passed. Every number matches the evidence.'; out.className = `verdict ${bad.length ? 'no' : 'yes'}`; }) }, 'Check it'), out); };
 function quickOne(id) {
-  const f = quick(S.exam).find((x) => x.test === id), p = f.sides, u = f.usual;
+  const f = quick(S.exam).find((x) => x.test === id), p = f.sides, u = f.usual; if (f.rule) return ruled(f, book());
   return [hero(p.first, p.second, [p.left, p.right], pairs(p.pairs)), h('section.read', h('p.what', p.what, u ? [' ', h('b', u.odd ? `Only ${u.odd} of ${u.ran} other companies show this.` : `None of ${u.ran} other companies shows this.`), q('I ran the same check on a sample of US companies of all sizes. The rarer it is, the more it is worth asking about.')] : null), three(p.matters, p.innocent, p.question),
     h('div.acts', h('button.go', { type: 'button', onclick: copy(p.question, 'The question is copied.') }, 'Copy the question'), S.studio.owner ? doubt(id) : null), h('details', h('summary', 'How I worked this out'), h('div.deep', h('p', f.asks), h('p', f.detail), f.figures?.length ? lines(f.figures.map((x) => book()[x]).filter(Boolean).map((x) => [`${x.label}: ${worth(x)} `, chip(x.id)])) : null)))];
 }
@@ -99,6 +108,7 @@ function laid(x, B) {
   const e = S.exam;
   if (x.what === 'finding') return e.report ? finding(x.finding) : quickOne(x.finding);
   if (x.what === 'beside') { const r = x.beside; return [hero(r.first, r.second, [r.left, r.right], pairs(r.rows.map((y) => ({ ...y, left_is: y.label, right_is: y.label })), B, true)), h('section.read', h('div.three.two', h('div', h('h3', 'It may be innocent'), h('p', r.innocent)), h('div', h('h3', 'What to ask'), h('p', r.question))), picker(r))]; }
+  if (x.what === 'rule') return ruled(x.rule, B);
   if (x.what === 'numbers') { const box = h('div.laid'), again = () => { put(box, canvas(again)); requestAnimationFrame(() => { if (!S.at) S.aim?.(S.finding && e.findings?.[S.finding] ? [e.findings[S.finding].amount, ...e.findings[S.finding].evidence] : null); }); }; again(); return box; }
   if (x.what === 'work') return e.log?.length ? work(e) : h('section.read', h('p', 'I have not examined this company yet. The quick checks are code, so no agent worked on them.'));
   if (x.what === 'company') { const c = x.company; return h('section.read.card', h('h3', title(c)), c.odd.length ? lines(c.odd) : h('p', `All ${c.ran} checks passed.`), h('p.start', h('button.go', { type: 'button', onclick: () => open(c.ticker) }, `Open ${title(c)}`))); }
@@ -128,7 +138,7 @@ function opening(e) {
   const name = title(e.company ?? here() ?? {}), own = S.studio.owner && !S.look, out = [], put1 = (k, stamp, make) => out.push({ k, stamp, make }), list = cases(e), on = list.some((x) => x.id === S.finding) ? S.finding : list[0]?.id, pays = e.company?.own, L = e.ledger;
   put1('ask', `${e.id}${e.focus}`, () => me(`Check ${pays && S.look ? 'this list of payments' : name}.${e.focus ? ` ${e.focus}` : ''}`));
   if (e.status === 'working') { put1('live', `${e.log?.length}|${S.seat}|${S.studio.job?.stop}`, () => h('div', her(h('p.lead', e.log?.some((l) => l.kind === 'sends') ? 'My agents are at work. Tell me anything I should know meanwhile.' : 'I am reading the figures and deciding who to send.')), e.log?.length ? work(e) : null)); return out; }
-  if (pays && !L && !e.report) { put1('wait', e.papers?.length, () => h('div', hero('I am waiting', 'for your files'), h('section.read', h('p.what', e.papers?.length ? `In the folder: ${e.papers.map((p) => p.name).join(', ')}. I can read these, but found no list of payments.` : 'Give me payments, invoices or contracts: spreadsheets, PDFs or text. I keep them in your Box.'), own ? h('p.start', filePicker('Choose a file'), boxDoor('Open the Box folder')) : null))); return out; }
+  if (pays && !L && !e.report) { put1('wait', e.papers?.length, () => h('div', hero('I am waiting', 'for your files'), h('section.read', h('p.what', e.papers?.length ? `In the folder: ${e.papers.map((p) => p.name).join(', ')}. I can read these, but found no list of payments.` : 'Give me payments, invoices or contracts: spreadsheets, PDFs or Word files. I keep them in your Box.'), own ? h('p.start', filePicker('Choose a file'), boxDoor('Open the Box folder')) : null))); return out; }
   if (e.report) {
     const seats = crewAt(e, logOf(e), Infinity), steps = logOf(e).length, back = logOf(e).filter((l) => l.kind === 'snag').length;
     put1('did', `${e.id}|${S.more}|${S.seat}`, () => h('div', her(h('p', `I sent ${low(many(seats.length, 'agent'))} through ${pays ? `${num(L?.rows ?? 0)} payments` : 'the accounts'}. They took ${num(steps)} steps, and my checks sent work back ${back === 1 ? 'once' : `${num(back)} times`}. `, h('button.link', { type: 'button', 'aria-expanded': String(!!S.more), onclick: () => { S.more = S.more ? 0 : 1; draw(); } }, S.more ? 'Hide their work' : 'See who did what'))), S.more ? work(e) : null));
@@ -166,7 +176,7 @@ function draw() {
 function chips(busy) {
   const e = S.exam, d = e?.report, own = e?.company?.own; if (busy || !e || e.status === 'working') return []; const list = [own ? (e.ledger ? 'Draw the payments' : null) : 'Show me the numbers', own ? null : S.rivals?.[0] ? `Compare with ${S.rivals[0].name}` : 'Compare with a year ago', cases(e).length > 1 ? 'Give me every question to ask' : null]; if (d && (S.studio.owner || S.studio.answers)) list.push('Could it all be innocent?'); return list.filter(Boolean);
 }
-const filePicker = (label, cls = '') => { const i = h('input', { type: 'file', accept: '.csv,.tsv,.xlsx,.pdf,.txt,.md', 'aria-label': 'Give me a file', onchange: () => { if (i.files[0]) take(i.files[0]); i.value = ''; } }); return h(`label.file${cls}`, label, i); };
+const filePicker = (label, cls = '') => { const i = h('input', { type: 'file', accept: '.csv,.tsv,.xlsx,.pdf,.docx,.txt,.md', 'aria-label': 'Give me a file', onchange: () => { if (i.files[0]) take(i.files[0]); i.value = ''; } }); return h(`label.file${cls}`, label, i); };
 function composer(busy) {
   const at = $('#talkbar'), e = S.exam, live = e?.status === 'working', old = $('#talk'), typed = old?.value ?? '', had = document.activeElement === old, own = S.studio.owner, small = innerWidth < 600; at.hidden = false;
   const hold = live ? (small ? 'Tell me something' : 'Tell me something while I work') : !e ? 'Name a company' : small ? 'Ask, or name a company' : own ? 'Ask me anything, tell me what to do, or name a company to check' : 'Ask me about this, or name a company to check', stamp = `${hold}|${busy}|${chips(busy)}|${key()}`;
@@ -207,7 +217,7 @@ async function take(file) {
   const own = S.studio.owner && here() && !S.look; tell(`Reading ${file.name} …`); const send = async (path) => { const r = await fetch(`/api/${path}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
   try {
     if (!own) { await go({ look: await send(`drop?name=${encodeURIComponent(file.name)}&unit=amount`), cik: null }); $('#notice').hidden = true; return; }
-    await send(`give?cik=${S.cik}&name=${encodeURIComponent(file.name)}`); $('#notice').hidden = true; if (S.exam?.company.own && !S.exam.report) { S.id = null; return await refresh(true); } await say(`I put ${file.name} in the case folder. Read it, and tell me what it changes.`);
+    await send(`give?cik=${S.cik}&name=${encodeURIComponent(file.name)}`); $('#notice').hidden = true; const pays = S.exam?.company.own, sheet = /\.(csv|tsv|xlsx)$/i.test(file.name); if (pays && !S.exam.report) { S.id = null; await refresh(true); if (sheet) return; } await say(pays && !sheet ? `I put ${file.name} in the case folder. Read it, and hold the payments against any rule in it.` : `I put ${file.name} in the case folder. Read it, and tell me what it changes.`);
   } catch (x) { tell(x.message); }
 }
 addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f && S.studio) take(f); });

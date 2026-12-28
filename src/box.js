@@ -1,6 +1,7 @@
 // Ottoline's filing cabinet: one folder in the owner's Box account. She reads the case files put there and files her reports back.
 // She opens nothing outside that folder.
-import { amount, readCsv, readXlsx, textOf } from './sheets.js';
+import { readPdf } from './pdf.js';
+import { amount, readCsv, readDocx, readXlsx, textOf } from './sheets.js';
 const HOME = process.env.BOX_FOLDER || 'Ottoline';
 const safe = (s) => String(s).replace(/[/\\\u0000-\u001f]/g, ' ').trim().slice(0, 120) || 'Untitled';
 
@@ -33,8 +34,9 @@ export class Box {
     if (file.size > 25e6) throw new Error(`${file.name} is over 25 MB, which is more than I open.`);
     const buf = Buffer.from(await (await this.ask(`/2.0/files/${file.id}/content`)).arrayBuffer()), kind = file.name.split('.').pop().toLowerCase();
     if (kind === 'xlsx') return { ...file, kind: 'sheets', sheets: readXlsx(buf) }; if (['csv', 'tsv'].includes(kind)) return { ...file, kind: 'sheets', sheets: [{ name: file.name, rows: readCsv(textOf(buf)) }] };
-    if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64') }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', text: textOf(buf) };
-    throw new Error(`I can read spreadsheets (.xlsx, .csv), PDFs and text, but not .${kind} files.`);
+    if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64'), pages: readPdf(buf) }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', pages: [kind.startsWith('htm') ? textOf(buf).replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|tr|li|h\d)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&') : textOf(buf)] };
+    if (kind === 'docx') return { ...file, kind: 'text', pages: [readDocx(buf)] };
+    throw new Error(`I can read spreadsheets (.xlsx, .csv), PDFs, Word files and text, but not .${kind} files.`);
   }
   /** A file from the owner goes with the case files. */
   give(company, name, data) { return this.file(company, name, data, 'application/octet-stream', 'cases'); }

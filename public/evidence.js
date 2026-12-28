@@ -59,7 +59,7 @@ function slip(id, from) {
   const B = from ?? book(), d = $('#slip'); let depth = 0;
   const tree = (id) => {
     const e = B[id]; if (!e) return h('p.gone', `${id} is not on show here.`); const filings = (e.from ?? []).filter((x) => typeof x === 'object'), parts = (e.from ?? []).filter((x) => typeof x === 'string');
-    return h('div.leaf', h('p.what', h('b', id), ' ', e.label), h('p.worth', worth(e)), e.text && typeof e.value === 'number' ? h('blockquote', e.text) : null,
+    return h('div.leaf', h('p.what', h('b', id), ' ', e.label), typeof e.value !== 'number' && (e.before || e.after) ? null : h('p.worth', worth(e)), e.before || e.after ? h('blockquote.near', e.before ? `… ${e.before} ` : '', h('mark', e.text), e.after ? ` ${e.after} …` : '') : e.text && typeof e.value === 'number' ? h('blockquote', e.text) : null,
       h('p.how', id[0] === 'S' ? ['Worked out by code: ', h('code', e.how)] : filings.length > 1 ? [`Not printed anywhere. ${e.how[0].toUpperCase()}${e.how.slice(1)}.`] : id[0] === 'Q' && !e.note ? `Exact words, ${e.how}` : `${e.how[0].toUpperCase()}${e.how.slice(1)}`, e.cell ? `, cell ${e.cell.split('!').at(-1)}` : ''),
       filings.length ? h('ul.from', filings.map((f) => h('li', h('a', { href: f.url, target: '_blank', rel: 'noreferrer' }, `${f.form} filed ${day(f.filed)}`), h('small', `${f.start ? `${day(f.start)} to ` : ''}${day(f.end)} · ${f.concept}`)))) : null,
       e.url ? h('p', h('a', { href: e.url, target: '_blank', rel: 'noreferrer' }, id[0] === 'B' ? 'Open the file in Box' : e.note ? 'Open the filing' : e.outside ? 'Open the page at these words' : 'Open the filing at these words')) : null,

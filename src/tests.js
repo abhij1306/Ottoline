@@ -6,7 +6,7 @@ const mid = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length >> 1; 
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 
 /** Finds a column by its heading, whatever its capitals and spaces. */
-const headsOf = (sheet) => { const at = Math.max(0, sheet.rows.findIndex((r) => r.filter((c) => typeof c === 'string' && c.trim()).length >= 2)); return { at, names: sheet.rows[at].map((c) => String(c).trim()) }; };
+export const headsOf = (sheet) => { const at = Math.max(0, sheet.rows.findIndex((r) => r.filter((c) => typeof c === 'string' && c.trim()).length >= 2)); return { at, names: sheet.rows[at].map((c) => String(c).trim()) }; };
 const LIKELY = { amount: /^(net |gross |total |invoice )*(amount|value|total|sum|net|gross)\b|amount/i, date: /date|posted/i, who: /supplier|vendor|payee|merchant|customer|counterpart|beneficiary|employee|name/i, reference: /transaction|invoice|voucher|document|reference|\bref\b|number|\bno\b|\bid\b/i, description: /description|narrative|details|memo|expense type|purpose/i };
 /** A first guess at which column is which, from the headings. Null if the sheet does not look like a list of entries. */
 export function guessColumns(sheet) {

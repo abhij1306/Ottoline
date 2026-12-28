@@ -4,7 +4,7 @@ import { Agent, MODELS } from './claude.js';
 import { obj, str, list } from './bench.js';
 import { refsIn, unsupported, wrongWay } from './book.js';
 
-const READ = ['filings', 'search_filing', 'read_filing', 'quote', 'reported_number'], WEB = ['search_web', 'read_page', 'quote_page'], COUNT = ['figures', 'find_lines', 'sum'], CASE = ['case_files', 'open_case_file', 'take_cell', 'note_from_pdf', 'test_ledger', 'ask_ledger'];
+const READ = ['filings', 'search_filing', 'read_filing', 'quote', 'reported_number'], WEB = ['search_web', 'read_page', 'quote_page'], COUNT = ['figures', 'find_lines', 'sum'], CASE = ['case_files', 'open_case_file', 'take_cell', 'search_papers', 'quote_paper', 'test_rule', 'test_ledger', 'ask_ledger'];
 /** All that works on private books, where there are no public filings. */
 export const PRIVATE = [...CASE, 'sum'];
 export const TOOLSETS = { figures: COUNT, filings: READ, 'case files': CASE, tests: ['run_tests', 'fit_line'], wording: ['compare_wording'], 'the web': WEB };
@@ -29,7 +29,7 @@ export const CREW = {
   paymaster: { name: 'Supplier checker', does: 'Looks at who gets the money: large shares, look-alike names, split payments.', tools: PRIVATE, needs: 'files', private: true,
     brief: 'You ask who gets the money. Never read a long list page by page: ask_ledger does the work. Group the entries by party, by month and by kind. Look for parties that take a large or fast-growing share, one party written under two names, a sum split into parts that each stay small, payments that come at an odd rhythm, credits that never came back, and a kind of spending that jumps in one month. Look at the entries behind each before you call it anything. Salaries, rent, grants and framework contracts are often the answer. Someone who receives money has done nothing wrong by receiving it: write about the payments, not the person.' },
   archivist: { name: 'Contracts and rules checker', does: 'Holds your contracts, rules and letters against the payments.', tools: PRIVATE, needs: 'files', private: true,
-    brief: 'You hold the papers against the ledger. Open every document in the case folder that is not a list of entries: contracts, approval rules, price lists, letters, notes. Take each promise or rule that can be tested, such as a price, a limit, a date or a named approver, and test it against the entries. If there are no such papers, say so and hand in no findings: an empty hand is a good answer.' },
+    brief: 'You hold the papers against the ledger. Open every document in the case folder that is not a list of entries: contracts, approval rules, price lists, letters, notes. Take each promise or rule that can be tested, such as a price, a limit, a date or a named approver, and hold it against the entries: quote_paper for the exact line, then test_rule, which reads the whole list for you. If there are no such papers, say so and hand in no findings: an empty hand is a good answer.' },
   defence: { name: 'Devil’s advocate', does: 'Argues for the innocent explanation of every finding before you see it.', tools: [...COUNT, ...READ, ...WEB, 'fit_line'], last: true,
     brief: 'You argue for the company. For each finding, look for the best innocent explanation in the filings, in what management said on its earnings calls, in the accounting rules and the trade, and test it with figures where you can. Do not defend with vague comfort. If the finding is wrong, misreads a line or compares unlike things, say so plainly. If the honest answer is that nothing explains it, say that.' },
 };

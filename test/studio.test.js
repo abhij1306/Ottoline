@@ -8,10 +8,12 @@ import { Bench } from '../src/bench.js';
 import { misfit, Mind, Purse } from '../src/claude.js';
 import { ACCUSES, CREW, hire } from '../src/crew.js';
 import { Figures } from '../src/figures.js';
+import { quotePaper, searchPapers, testRule } from '../src/papers.js';
+import { readPdf } from '../src/pdf.js';
 import { plainWords } from '../src/plain.js';
 import { proofed } from '../src/proof.js';
 import { compareWording, toPassages } from '../src/passages.js';
-import { readCsv, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
+import { readCsv, readDocx, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
 import { Clock } from '../src/clock.js';
 import { Studio } from '../src/studio.js';
 import { testQuarters } from '../src/quick.js';
@@ -56,7 +58,7 @@ test('a change of wording is found, and a change of date is not', () => {
 });
 test('spreadsheets open, and a report is a real Word file', () => {
   const x = zip({ 'xl/workbook.xml': '<workbook><sheets><sheet name="A &amp; B" sheetId="1" r:id="rId1"/></sheets></workbook>', 'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>', 'xl/sharedStrings.xml': '<sst><si><t>Amount</t></si></sst>', 'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="B1" t="s"><v>0</v></c></row><row r="2"><c r="B2"><v>12.5</v></c></row></sheetData></worksheet>' });
-  assert.deepEqual(readXlsx(x), [{ name: 'A & B', rows: [['', 'Amount'], ['', 12.5]] }]); assert.deepEqual(readCsv('a,b\n"x, y","1,000"\n'), [['a', 'b'], ['x, y', '1,000']]); assert.match(unzip(writeDocx([{ h1: 'Tea & cake' }]))['word/document.xml'].toString(), /Tea &amp; cake/);
+  assert.deepEqual(readXlsx(x), [{ name: 'A & B', rows: [['', 'Amount'], ['', 12.5]] }]); assert.deepEqual(readCsv('a,b\n"x, y","1,000"\n'), [['a', 'b'], ['x, y', '1,000']]); assert.match(unzip(writeDocx([{ h1: 'Tea & cake' }]))['word/document.xml'].toString(), /Tea &amp; cake/); assert.match(readDocx(writeDocx([{ h1: 'Tea & cake' }])), /^Tea & cake/);
 });
 test('the ledger tests find a doubled invoice and payments under the limit', () => {
   const rows = [['Date', 'Supplier', 'Invoice', 'Amount'], ...Array.from({ length: 30 }, (_, i) => [`2026-0${1 + (i % 6)}-${10 + (i % 5)}`, `S${i}`, `${i}`, 100 + i * 37]), ['2026-03-04', 'Acme', '77', 812.4], ['2026-03-05', 'Acme', '77', 812.4], ...[9900, 9850, 9950, 9800].map((a, i) => ['2026-04-07', `T${i}`, `9${i}`, a])];
@@ -199,4 +201,27 @@ test('she lays things out, corrects a finding, remembers, and may only propose w
 });
 test('two companies side by side: the same measures, worked out by code, and a plain refusal when too few figures exist', async () => {
   const s = new Studio({ root: mkdtempSync(join(tmpdir(), 'ott-')), sec }), { beside: r, book } = await s.beside('0000000001', 'TEA', false), stock = r.rows.find((x) => x.label === 'Days of stock'); assert.equal(Math.round(book[stock.left].value), 98); assert.equal(book[stock.left].from.length, 2); assert.equal(r.apart, 0); await assert.rejects(s.beside('0000000001', '', false), /Too few figures/);
+});
+/** The smallest PDF that holds words: one page for each list of lines. */
+const pdfOf = (pages) => Buffer.from(`%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${10 + i * 2} 0 R`).join(' ')}]>> endobj\n3 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>> endobj\n${pages.map((lines, i) => { const s = `BT /F1 12 Tf 72 720 Td ${lines.map((l) => `(${l.replace(/[()\\]/g, '\\$&')}) Tj 0 -16 Td`).join(' ')} ET`; return `${10 + i * 2} 0 obj <</Type/Page/Parent 2 0 R/Resources<</Font<</F1 3 0 R>>>>/Contents ${11 + i * 2} 0 R>> endobj\n${11 + i * 2} 0 obj <</Length ${Buffer.byteLength(s, 'latin1')}>> stream\n${s}\nendstream endobj`; }).join('\n')}\n%%EOF`, 'latin1');
+const RULES_PDF = pdfOf([['An agreement between a bookshop and Harbour Cleaning Ltd for work in the evenings.', 'It starts on 1 January 2026 and ends on 30 June 2026.'], ['The total charge for any calendar month shall not', 'exceed \xa34,200, including materials.', 'Each invoice is paid within thirty days. Every payment needs a name under Approved by.']]);
+const PAY = [['Date', 'Supplier', 'Invoice', 'Amount', 'Approved by', 'Invoice date'], ...[['05/01/2026', 4100], ['14/04/2026', 3900], ['25/04/2026', 1650], ['26/06/2026', 4200], ['26/07/2026', 4200]].map(([d, a], i) => [d, 'Harbour Cleaning Ltd', `${i}`, a, i ? 'R Osei' : '', i === 3 ? '01/05/2026' : d]), ['01/02/2026', 'Oak Lane', '9', 6200, 'M Lind', '01/02/2026']], MAP = { amount: 'Amount', date: 'Date', who: 'Supplier', reference: 'Invoice' };
+test('exact words are checked against the page of a PDF, and put on the right page', () => {
+  const pages = readPdf(RULES_PDF), f = { id: '7', name: 'Contract.pdf', kind: 'pdf', pages }, b = new Book(); assert.equal(pages.length, 2); assert.match(pages[1], /£4,200/);
+  const { id, page: at } = quotePaper(f, { page: 1, words: 'any calendar month shall not exceed £4,200', label: 'the monthly limit', value: 4200, unit: 'GBP' }, b); assert.equal(at, 2); const e = b.entries[id]; assert.equal(e.exact, true); assert.match(e.before, /total charge for$/); assert.match(e.after, /^, including/); assert.match(e.label, /page 2/);
+  assert.throws(() => quotePaper(f, { words: 'any calendar month shall not exceed £5,200', label: 'x' }, b), /not in/); assert.throws(() => quotePaper(f, { words: 'exceed £4,200, including materials', label: 'x', value: 5000, unit: 'GBP' }, b), /number/);
+  assert.equal(searchPapers([f], ['materials'])[0].page, 2); assert.equal(readPdf(Buffer.from('not a pdf')), null); assert.match(b.entries[quotePaper({ id: '8', name: 'Scan.pdf', pages: null }, { page: 3, words: 'No more than ten', label: 'x' }, b).id].how, /read by eye/);
+});
+test('a rule from a paper is held against every payment, and only what the paper says can be tested', () => {
+  const f = { id: '7', name: 'Contract.pdf', kind: 'pdf', pages: readPdf(RULES_PDF) }, b = new Book(), q = (words) => quotePaper(f, { words, label: 'a rule' }, b).id, parts = [{ file: { id: '5', name: 'pay.csv' }, sheet: { name: 'S', rows: PAY } }], run = (o) => testRule(parts, MAP, b, 'GBP', { party: 'Harbour Cleaning', ...o });
+  const month = q('The total charge for any calendar month shall not exceed £4,200'), m = run({ rule: month, breaks: 'over', limit: 4200, per: 'month' }); assert.equal(m.count, 1); assert.equal(b.entries[m.total].value, 5550); assert.equal(m.rows.length, 2); assert.equal(m.checked, 5); assert.match(m.sides.items[0].is, /Apr 2026/); assert.throws(() => run({ rule: month, breaks: 'over', limit: 4000 }), /do not state 4000/);
+  const term = run({ rule: q('ends on 30 June 2026'), breaks: 'dates', to: '2026-06-30' }); assert.equal(term.count, 1); assert.deepEqual(term.rows, ['5|6']); assert.doesNotMatch(term.detail, /worked out/);
+  assert.equal(run({ rule: q('Every payment needs a name under Approved by'), breaks: 'blank', column: 'approved by' }).count, 1); assert.equal(run({ rule: q('Each invoice is paid within thirty days'), breaks: 'late', days: 30, column: 'Invoice date' }).count, 1); assert.equal(run({ rule: month, breaks: 'over', limit: 4200 }).result, 'holds'); assert.throws(() => run({ rule: month, breaks: 'over', limit: 4200, party: 'Nobody' }), /No entries match/);
+});
+test('a rule she tested is laid out, kept, and held against the next files without AI', async () => {
+  const csv = (rows) => Buffer.from(rows.map((r) => r.join(',')).join('\n')), files = { 1: ['pay.csv', csv(PAY)], 2: ['Contract.pdf', RULES_PDF] }, box = { caseFiles: async () => Object.entries(files).map(([id, [name, d]]) => ({ id, name, size: d.length })), open: async (c, id) => { const [name, d] = files[id]; return name.endsWith('.pdf') ? { id, name, kind: 'pdf', pages: readPdf(d) } : { id, name, kind: 'sheets', sheets: [{ name, rows: readCsv(d.toString()) }] }; } };
+  let rule; const s = new Studio({ root: mkdtempSync(join(tmpdir(), 'ott-')), sec, box, mind: new Script({ Ottoline: [[['search_papers', { words: ['calendar month'] }]], [['quote_paper', { file: '2', page: 2, words: 'any calendar month shall not exceed £4,200', label: 'the monthly limit' }]], (m) => [['test_rule', { rule: rule = read(m).id, files: ['1'], ...MAP, breaks: 'over', limit: 4200, per: 'month', party: 'Harbour Cleaning' }]], () => [['answer', { text: `One month goes over the limit in the contract [${rule}].` }]]] }) }), c = s.hangOwn('Lantern Books', 'GBP');
+  s.talk(c.cik, 'Hold the payments against the contract.'); await s.job.done; const now = s.company(c.cik), last = now.chat.at(-1); assert.equal(last.failed, undefined, last.text); assert.equal(last.show[0].what, 'rule'); assert.equal(last.book[rule].exact, true); assert.equal(now.keeps.length, 1);
+  files[1][1] = csv([...PAY, ['20/06/2026', 'Harbour Cleaning Ltd', '77', 900, 'R Osei', '20/06/2026']]); const e = await s.easel(c.cik, true), t = e.tests.find((x) => x.rule); assert.equal(t.count, 2); assert.equal(e.book[t.rule].exact, true);
+  files[2][1] = pdfOf([['A new agreement that says something else about the work in the evenings.']]); assert.match((await s.easel(c.cik, true)).tests.find((x) => /^Rule/.test(x.test)).why, /not in Contract/);
 });

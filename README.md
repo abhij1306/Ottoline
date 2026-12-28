@@ -49,6 +49,15 @@ Each check says how unusual it is. `scripts/survey.js` runs all of them on a sam
 
 Ottoline starts a full examination from these results, so her agents spend their time on why.
 
+## Your own papers
+
+Drop a contract, a set of spending rules or a letter into the conversation. It goes to the case folder in your Box, and she reads it there. PDFs, Word files, spreadsheets and text all work.
+
+- **Ask about them.** She searches the papers and answers with the exact line. Press the source to see it marked in its place on the page. Code checks that the words really stand there, letter by letter.
+- **Hold a rule against every payment.** She finds a rule and says how to test it. Code then reads the whole list: more than a limit in a month, paid after a contract ended, no name where a name is required, a name the rule does not allow, paid late. The line from the paper is shown beside the payments that do not follow it.
+- **The number must be in the paper.** A limit of £4,000 is refused if the contract says £4,200.
+- **It stays on watch.** A rule tested once is held against every new file you add. That part is code, so it is free. Ask her to drop a rule and she does.
+
 ## Beside a rival
 
 "Compare with Dell" sets two companies side by side on eight measures that mean the same for both, such as days to get paid and cash for each dollar of profit. The widest gap comes first. "Compare with a year ago" does the same with the company's own past. Code works out every figure, and rivals are offered from the SEC's own lines of business (`scripts/trades.js`).
@@ -102,7 +111,7 @@ Each examination has a spending limit, and so do each day and the whole studio. 
 
 - Figures come only from filings or your own files. She reads published transcripts of earnings calls through web search. Transcripts can contain mistakes, so a quotation from outside the filings is marked as such.
 - Companies outside the US, funds and very new companies often file no quarterly figures she can read.
-- Something read by eye from a PDF can't be checked by code, so it is marked that way.
+- A scanned PDF holds no words that code can check. What is read from one is marked as read by eye.
 
 ## Credits
 

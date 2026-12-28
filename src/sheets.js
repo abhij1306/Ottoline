@@ -74,6 +74,12 @@ export function zip(files) {
   return Buffer.concat([...parts, dir, end]);
 }
 /** A Word file from simple blocks: { h1 | h2 | h3 | p | small | item, link? } or { table: [[...]] }. */
+/** The words of a Word file, one paragraph to a line. Cells of a table row stay on one line. */
+export function readDocx(buf) {
+  const x = unzip(buf)['word/document.xml']?.toString('utf8') ?? ''; const plain = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, '&');
+  return x.replace(/<w:tr[ >][\s\S]*?<\/w:tr>/g, (r) => `${r.replace(/<\/w:p>/g, ' ').replace(/<\/w:tc>/g, '<w:tab/>')}</w:p>`).split('</w:p>').map((p) => plain([...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:(tab|br)\b[^>]*\/>/g)].map((m) => m[1] ?? ' ').join(''))).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+}
+
 export function writeDocx(blocks) {
   const links = [], run = (t, look = '') => `<w:r><w:rPr>${look}</w:rPr><w:t xml:space="preserve">${xml(t)}</w:t></w:r>`;
   const para = (inner, style, extra = '') => `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ''}${extra}</w:pPr>${inner}</w:p>`;
