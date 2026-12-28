@@ -1,9 +1,10 @@
-// The studio: what is on the wall, the settings, one job at a time, and the night porter who waits for new filings.
+// The studio: what is on the wall, the settings, one job at a time, and the check for new filings, which the owner may put on a daily clock.
 import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Box } from './box.js';
 import { Mind, Purse } from './claude.js';
+import { Clock, cron } from './clock.js';
 import { discover } from './connectors.js';
 import { Book, refsIn, unsupported } from './book.js';
 import { Web } from './web.js';
@@ -13,7 +14,7 @@ import { reportFiles } from './report.js';
 import { plainWords } from './plain.js';
 import { Sec } from './sec.js';
 
-const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, guests: 0, box: true, porter: { on: false, begins: false } };
+const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, guests: 0, box: true, porter: { on: false, begins: false, at: '09:00', zone: 'UTC' } };
 export const RULINGS = ['Explained', 'Ask them', 'Keep watching', 'Not important'];
 /** The most one visitor's question may cost, in dollars. */
 const GUEST = 0.15;
@@ -22,8 +23,8 @@ const cut = (v, n) => String(v ?? '').trim().slice(0, n), num = (v, lo, hi, d) =
 const awake = (...a) => execFile('sprite-env', ['keep-awake', ...a], () => {});
 
 export class Studio {
-  constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box } = {}) {
-    Object.assign(this, { root, connect, fixed: { mind, box }, job: null }); for (const d of ['companies', 'exams']) mkdirSync(join(root, d), { recursive: true });
+  constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box, clock = new Clock() } = {}) {
+    Object.assign(this, { root, connect, clock, fixed: { mind, box }, job: null }); for (const d of ['companies', 'exams']) mkdirSync(join(root, d), { recursive: true });
     this.purse = new Purse(join(root, 'spent.json'), () => this.settings().allowance, () => this.settings().daily); this.sec = sec ?? new Sec({ dir: join(root, 'cache'), contact: () => this.read('contact.json')?.email });
     // A restart in the middle of a job leaves it half done. Say so instead of showing it as still running.
     for (const e of this.exams()) if (e.status === 'working') this.write(`exams/${e.id}.json`, { ...this.read(`exams/${e.id}.json`), status: 'stopped', problem: 'The studio restarted before this was finished.' });
@@ -122,7 +123,7 @@ export class Studio {
 
   save(v) {
     const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('daily' in v) n.daily = num(v.daily, 0, 100, s.daily); if ('guests' in v) n.guests = num(v.guests, 0, 10, s.guests); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
-    if (Array.isArray(v.sisters)) n.sisters = v.sisters.map((x) => cut(x, 12).toUpperCase()).filter(Boolean).slice(0, 4); if (Array.isArray(v.rules)) n.rules = v.rules.map((x) => cut(x, 300)).filter(Boolean).slice(0, 20); if (typeof v.box === 'boolean') n.box = v.box; if (typeof v.web === 'boolean') n.web = v.web; if (v.porter) n.porter = { on: !!v.porter.on, begins: !!v.porter.begins };
+    if (Array.isArray(v.sisters)) n.sisters = v.sisters.map((x) => cut(x, 12).toUpperCase()).filter(Boolean).slice(0, 4); if (Array.isArray(v.rules)) n.rules = v.rules.map((x) => cut(x, 300)).filter(Boolean).slice(0, 20); if (typeof v.box === 'boolean') n.box = v.box; if (typeof v.web === 'boolean') n.web = v.web; if (v.porter && 'begins' in v.porter) n.porter = { ...DEFAULTS.porter, ...s.porter, begins: !!v.porter.begins };
     if (Array.isArray(v.own)) n.own = v.own.slice(0, 6).map((o, i) => ({ key: /^own\d+$/.test(o.key) ? o.key : `own${Date.now() % 1e7}${i}`, name: cut(o.name, 40), does: cut(o.does, 160), brief: cut(o.brief, 1500), toolsets: (o.toolsets ?? []).filter((t) => t in TOOLSETS) })).filter((o) => o.name && o.brief);
     if (v.team) for (const k of Object.keys(crewOf(n))) if (v.team[k]) n.team = { ...n.team, [k]: { on: v.team[k].on !== false, extra: cut(v.team[k].extra, 600), effort: ['low', 'medium', 'high'].includes(v.team[k].effort) ? v.team[k].effort : 'medium', model: v.team[k].model === 'strong' ? 'strong' : 'light' } };
     if (typeof v.contact === 'string') { const email = v.contact.trim(); if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('That does not look like an email address.'); this.write('contact.json', { email }); } return this.write('settings.json', n);
@@ -130,12 +131,17 @@ export class Studio {
   show(cik, open) { const c = this.company(cik); c.open = !!open; return this.write(`companies/${cik}.json`, c); }
   take(cik) { const c = this.company(cik); if (this.job?.cik === cik) throw new Error('She is working on that one.'); renameSync(join(this.root, `companies/${c.cik}.json`), join(this.root, `companies/${c.cik}.taken`)); }
 
-  /** The night porter reads the list of new filings. It costs nothing, and wakes Ottoline only if the owner said she may. */
-  async porter() {
-    const s = this.settings(), out = []; if (!s.porter.on) return ['The night porter is off.'];
+  /** Puts the check on a daily clock, or takes it off. Only the owner's own switch comes here: no start, deploy or conversation does. */
+  async schedule({ on, at, zone }) {
+    const p = { ...DEFAULTS.porter, ...this.settings().porter }; if (at) p.at = String(at); if (zone) p.zone = String(zone); cron(p.at, p.zone);
+    if (on) await this.clock.on(p.at, p.zone); else await this.clock.off(); p.on = !!on; return this.write('settings.json', { ...this.settings(), porter: p });
+  }
+  /** Reads the list of new filings. It costs nothing. Only the daily clock may go on to an examination, and only if the owner said so. */
+  async porter(daily = false) {
+    const s = this.settings(), out = []; if (daily && !s.porter.on) return ['The daily check is off.'];
     for (const c of this.companies()) { if (c.own) continue; const { filings } = await this.sec.company(c.cik, 0), n = filings.findIndex((f) => f.id === c.seen), fresh = filings.slice(0, n < 0 ? 0 : n).filter((f) => /^(10-[KQ]|NT |DEF 14A)/.test(f.form) || (f.form.startsWith('8-K') && /2\.02|4\.0[12]|5\.02|1\.0[35]|2\.0[56]/.test(f.items)));
       if (filings[0] && filings[0].id !== c.seen) this.write(`companies/${c.cik}.json`, { ...this.company(c.cik), seen: filings[0].id, news: [...fresh.map(({ id, form, filed, items, url }) => ({ id, form, filed, items, url })), ...(c.news ?? [])].slice(0, 12) }); out.push(`${c.name}: ${fresh.length} new`);
-      if (s.porter.begins && fresh.some((f) => /^10-[KQ]/.test(f.form)) && !this.job) { this.examine(c.cik, `A new ${fresh.find((f) => /^10-/.test(f.form)).form} has arrived. What changed since the last one, and what became of what the owner wanted watched?`); await this.job?.done; } }
+      if (daily && s.porter.begins && fresh.some((f) => /^10-[KQ]/.test(f.form)) && !this.job) { this.examine(c.cik, `A new ${fresh.find((f) => /^10-/.test(f.form)).form} has arrived. What changed since the last one, and what became of what the owner wanted watched?`); await this.job?.done; } }
     this.write('porter.json', { at: new Date().toISOString(), result: out }); return out;
   }
   /** Visitors see the newest finished examination of each company the owner opened. An older one may say something since corrected. */

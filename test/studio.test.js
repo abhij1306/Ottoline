@@ -12,6 +12,7 @@ import { plainWords } from '../src/plain.js';
 import { proofed } from '../src/proof.js';
 import { compareWording, toPassages } from '../src/passages.js';
 import { readCsv, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
+import { Clock } from '../src/clock.js';
 import { Studio } from '../src/studio.js';
 import { guessColumns, testLedger, testQuarters } from '../src/tests.js';
 import { company, facts, page, Script, sec } from './helpers.js';
@@ -158,4 +159,15 @@ test('a plain version that would mislead goes back, and is written later if the 
 test('a dropped line is tried again, and a refused request is not', async () => {
   const mind = (errors) => { let n = 0; const m = new Mind({ client: { beta: { messages: { stream: () => ({ finalMessage: async () => { const e = errors[n++]; if (e) throw e; return { usage: {}, n }; } }) } } }, purse: { check() {}, add() {} }, pause: 0 }); return m.turn({ messages: [] }); }, err = (status) => Object.assign(new Error('x'), { status });
   assert.equal((await mind([err(529), err(undefined)])).message.n, 3); await assert.rejects(mind([err(400), null])); await assert.rejects(mind([err(529), err(529), err(529), err(529)]), /could not answer/);
+});
+
+test('nothing is on a clock until the owner switches it on, and switching it off removes it', async () => {
+  let made = null; const calls = [], clock = new Clock(async (a) => { calls.push(a); if (a[0] === 'create') made = a; if (a[0] === 'delete') made = null; return a[0] === 'list' ? JSON.stringify({ data: made ? [{ name: 'new-filings' }] : [] }) : ''; });
+  const root = mkdtempSync(join(tmpdir(), 'ott-')), s = new Studio({ root, sec: { company: async () => ({ filings: [] }) }, clock });
+  assert.equal(s.settings().porter.on, false); s.save({ porter: { on: true, begins: true } }); assert.equal(s.settings().porter.on, false, 'saving other settings cannot start the clock'); new Studio({ root, clock }); assert.deepEqual(calls, []);
+  assert.deepEqual(await s.porter(true), ['The daily check is off.']); assert.deepEqual(await s.porter(), []);
+  await s.schedule({ on: true, at: '09:00', zone: 'Asia/Kolkata' }); assert.equal(made[3], '30 3 * * *'); assert.equal(s.settings().porter.on, true);
+  await s.schedule({ on: true, at: '00:15', zone: 'Asia/Kolkata' }); assert.equal(calls.at(-2)[3], '45 18 * * *'); assert.equal(calls.at(-1)[0], 'resume');
+  await assert.rejects(s.schedule({ on: true, at: '9 am' }), /Choose a time/); await s.schedule({ on: false }); assert.equal(made, null); assert.equal(s.settings().porter.on, false);
+  const broken = new Studio({ root, clock: new Clock(async () => { throw new Error('no Sprite'); }) }); await assert.rejects(broken.schedule({ on: true }), /no Sprite/); assert.equal(broken.settings().porter.on, false);
 });

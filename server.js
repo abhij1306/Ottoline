@@ -13,7 +13,7 @@ const bodyOf = async (req) => { let s = ''; for await (const c of req) if ((s +=
 
 const DO = {
   look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), hangown: ({ name, unit }) => studio.hangOwn(name, unit), drawer: ({ cik }) => studio.drawer(cik), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
-  rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), explain: ({ id }) => studio.explain(id), open: ({ cik, open }) => studio.show(cik, open), porter: () => studio.porter(),
+  rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), explain: ({ id }) => studio.explain(id), open: ({ cik, open }) => studio.show(cik, open), porter: ({ daily }) => studio.porter(daily === true), schedule: (v) => studio.schedule(v),
 };
 let drops = { hour: 0, n: 0 };
 async function drop(req, q) {
