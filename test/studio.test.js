@@ -3,11 +3,12 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Book, calculate, figuresIn, unsupported } from '../src/book.js';
+import { Book, calculate, figuresIn, unsupported, wrongWay } from '../src/book.js';
 import { Bench } from '../src/bench.js';
-import { misfit, Purse } from '../src/claude.js';
+import { misfit, Mind, Purse } from '../src/claude.js';
 import { CREW, hire } from '../src/crew.js';
 import { Figures } from '../src/figures.js';
+import { plainWords } from '../src/plain.js';
 import { proofed } from '../src/proof.js';
 import { compareWording, toPassages } from '../src/passages.js';
 import { readCsv, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
@@ -111,4 +112,50 @@ test('the proofreader swaps a wrong reference for the right one, sends the rest 
   const wrong = (...w) => () => [['report_wrong', { wrong: w }]], mind = new Script({ 'The source checker': [wrong({ line: 1, ref: b, why: 'It is the yearly report.', better: a }), ...[1, 2, 3].map(() => wrong({ line: 2, ref: b, why: 'It is about something else.', better: '' }))] });
   const tool = proofed({ name: 'x', run: (r) => (kept = r.text) }, (r) => [{ where: 'it', text: r.text, near: [a], put: (t) => { r.text = t; } }], { mind, book, note: (k, t) => notes.push(k), doubt: (d) => { doubts = d; } });
   await tool.run({ text: said }); assert.equal(kept, said.replace(b, a)); assert.deepEqual(notes, ['proof']); await assert.rejects(tool.run({ text: said }), /sent this back/); await assert.rejects(tool.run({ text: said })); await tool.run({ text: said }); assert.equal(doubts.length, 1);
+});
+
+test('a fall is not a rise, and other figures in the sentence are left alone', () => {
+  const b = new Book({}), a = b.add('F', { label: 'Sales', value: 90, unit: 'USD' }).id, c = b.add('S', { label: 'Sales, change over the year', value: -5.2, unit: '%' }).id, d = b.add('S', { label: 'Cash, change over the year', value: 8, unit: '%' }).id;
+  assert.equal(wrongWay(`Sales rose 5.2% [${c}].`, b).length, 1); assert.equal(wrongWay(`Cash fell by 8% [${d}].`, b).length, 1);
+  for (const t of [`Sales fell 5.2% [${c}].`, `Cash grew 8% [${d}] while sales fell 5.2% [${c}].`, `The change was -5.2% [${c}].`, `Costs rose. Sales moved 5.2% [${c}].`, `Sales rose to $90 [${a}].`]) assert.deepEqual(wrongWay(t, b), [], t);
+});
+const pay = (rows) => { const b = new Book(), t = testLedger([{ file: { id: '1', name: 'p.csv' }, sheet: { name: 'S', rows: [['Date', 'Supplier', 'Invoice', 'Amount'], ...rows] } }], { amount: 'Amount', date: 'Date', who: 'Supplier', reference: 'Invoice' }, b); return (n) => t.tests.find((x) => x.test === n); };
+test('a repeat that a credit took back is not raised, and one credit answers for one repeat', () => {
+  const of = pay([['2026-09-02', 'ACME', 'A1', 500], ['2026-09-02', 'ACME', 'A2', 500], ['2026-09-05', 'ACME', 'C1', -500], ['2026-09-06', 'ACME', 'A7', 500], ['2026-09-06', 'ACME', 'A8', 500], ['2026-09-01', 'BOLT', 'C2', -70], ['2026-09-03', 'BOLT', 'B1', 70], ['2026-09-03', 'BOLT', 'B2', 70]]), t = of('Same day, same sum, new number');
+  assert.equal(t.count, 4, 'the second pair, and the pair whose only credit is older'); assert.match(t.detail, /2 sets.*1 more set was taken back/);
+});
+test('one invoice under two spellings or two supplier records is found', () => {
+  const of = pay([['2026-01-02', 'ACME LTD', 'INV-00123', 900], ['2026-02-09', 'Acme Limited', 'inv 123', 900], ['2026-01-02', 'BOLT', 'B-77', 40], ['2026-03-02', 'BOLT', 'B-78', 40], ['2026-03-04', 'CORK', '12', 40], ['2026-03-05', 'DELF', '12', 40]]); assert.equal(of('One invoice, written two ways').count, 2); assert.equal(of('Entered twice').result, 'holds');
+});
+test('a list that starts at a set amount is not held to the usual digits', () => {
+  const rows = (f) => Array.from({ length: 400 }, (_, i) => ['2026-01-05', `S${i}`, `n${i}`, f(i)]); assert.match(pay(rows((i) => 25000 + i * 91))('First digits').why, /set minimum/); assert.equal(pay(rows((i) => 10 ** (1 + (i / 400) * 5)))('First digits').result, 'holds');
+});
+test('a test without enough quarters says it could not run, not that all is well', () => {
+  const few = new Figures(facts, { ...company }), all = testQuarters(few, new Book({}), { quarters: 3 }), of = (n) => all.find((x) => x.test === n); assert.equal(of('Profit against cash').result, 'could not run'); assert.equal(of('Stock grows faster than sales').result, 'could not run'); assert.equal(of('Margin jumps').result, 'could not run');
+});
+
+const hung = (more = {}) => ({ opening: 'Look here.', keep: [{ finding: 'raking-1', matters: 'It helped profit.', ...more }], set_aside: [], kindest: 'Prices rose.', not_looked_at: [], next: 'The next filing.' });
+const studioWith = async (script) => { const s = new Studio({ root: mkdtempSync(join(tmpdir(), 'ott-')), mind: new Script(script), sec, box: { caseFiles: async () => [], file: async (c, name) => ({ id: '1', name, url: '' }) } }); return { s, c: await s.hang('TEA') }; };
+const looks = [['figures', { measures: ['inventory_write_down'] }]], hands = (m) => { const ref = refOf(read(m), 'Inventory written down', 'Sep 2025'); return [['hand_in', { findings: [finding(ref, `It was a credit of $6.0 million [${ref}].`)], holds: [], not_done: [], note: '' }]]; };
+test('a finding the defence calls wrong can’t be kept without a reason, and the reason is shown', async () => {
+  const { s, c } = await studioWith({ Ottoline: [[['dispatch', { specialist: 'raking', task: 'Look.' }]], [['hear_the_defence', { findings: ['raking-1'] }]], [['hang_report', hung()]], [['hang_report', hung({ despite: 'The note names no other cause.' })]]], 'the Sudden-change finder': [looks, hands], 'the Devil’s advocate': [() => [['rest_case', { cases: [{ finding: 'raking-1', says: 'It misreads the line.', weight: 'the finding is wrong' }] }]]] });
+  const { id } = s.examine(c.cik); await s.job.done; const e = s.exam(id); assert.equal(e.status, 'done', e.problem); assert.ok(e.log.some((l) => l.kind === 'snag' && /Set it aside, send it back/.test(l.text))); assert.match(e.report.keep[0].despite, /no other cause/);
+});
+test('a specialist who breaks off half way: Ottoline is shown what stands, with the doubt about its source', async () => {
+  let told; const { s, c } = await studioWith({ Ottoline: [[['dispatch', { specialist: 'raking', task: 'Look.' }]], (m) => { told = JSON.stringify(m.at(-1)); return [['hang_report', { ...hung(), keep: [], set_aside: [{ finding: 'raking-1', why: 'Its source is in doubt.' }] }]]; }], 'the Sudden-change finder': [looks, hands, () => { throw new Error('The line dropped.'); }], 'The source checker': [() => [['report_wrong', { wrong: [{ line: 1, ref: 'F1', why: 'no', better: '' }, ...[...Array(300).keys()].map((i) => ({ line: 1, ref: `F${i}`, why: 'It is about another year.', better: '' }))] }]], ...Array(5).fill(() => [['report_wrong', { wrong: [] }]])] });
+  const { id } = s.examine(c.cik); await s.job.done; const e = s.exam(id); assert.equal(e.status, 'done', e.problem); assert.match(told, /did not finish with it/); assert.match(told, /raking-1/); assert.match(told, /another year/); assert.equal(e.findings['raking-1'].doubts.length, 1);
+});
+test('carrying on: a specialist sent out again is given what they had handed in before', async () => {
+  const broke = () => { throw Object.assign(new Error('Out of money.'), { code: 'money' }); }; let brief; const { s, c } = await studioWith({ Ottoline: [[['dispatch', { specialist: 'raking', task: 'Look.' }]], broke, [['dispatch', { specialist: 'raking', task: 'Look again.' }]], broke], 'the Sudden-change finder': [looks, hands, (m) => { brief = JSON.stringify(m); return broke(); }] });
+  const { id } = s.examine(c.cik); await s.job.done.catch(() => {}); s.examine(c.cik, '', id); await s.job.done.catch(() => {}); assert.match(brief, /already handed in/); assert.match(brief, /Inventory was written back up/); assert.ok(s.exam(id).findings['raking-1']);
+});
+test('a plain version that would mislead goes back, and is written later if the money ran out', async () => {
+  const words = (headline) => ({ verdict: 'One thing is worth asking about.', findings: [{ finding: 'x-1', headline, what: 'Stock was marked up.', matters: 'Profit may not repeat.', innocent: 'Prices may have risen.', question: 'Which stock was it?' }] });
+  const { s, c } = await studioWith({ Ottoline: [[['explain', words('The company hid a loss')]], [['explain', words('Old stock was marked up again')]]], 'The plain-words checker': [[['report_misleading', { misleads: [{ finding: 'x-1', part: 'headline', why: 'The original names no loss.' }] }]], [['report_misleading', { misleads: [] }]]] }), book = {}, f = new Book(book).add('F', { label: 'Write-down', value: -6e6, unit: 'USD' }).id;
+  s.write('exams/tea-1.json', { id: 'tea-1', company: { cik: c.cik, name: c.name, ticker: 'TEA' }, started: '2026-01-01', status: 'done', log: [], team: {}, spent: { usd: 1 }, book, report: { opening: 'Look.', keep: [{ finding: 'x-1', matters: 'Profit.' }], set_aside: [] }, findings: { 'x-1': { id: 'x-1', by: 'raking', title: 'T', says: 'S', question: 'Q', amount: f, evidence: [] } } });
+  s.explain('tea-1'); await s.job.done; const e = s.exam('tea-1'); assert.equal(e.plain?.findings['x-1'].headline, 'Old stock was marked up again'); assert.ok(e.spent.usd > 1); assert.throws(() => s.explain('nope-1'));
+});
+test('a dropped line is tried again, and a refused request is not', async () => {
+  const mind = (errors) => { let n = 0; const m = new Mind({ client: { beta: { messages: { stream: () => ({ finalMessage: async () => { const e = errors[n++]; if (e) throw e; return { usage: {}, n }; } }) } } }, purse: { check() {}, add() {} }, pause: 0 }); return m.turn({ messages: [] }); }, err = (status) => Object.assign(new Error('x'), { status });
+  assert.equal((await mind([err(529), err(undefined)])).message.n, 3); await assert.rejects(mind([err(400), null])); await assert.rejects(mind([err(529), err(529), err(529), err(529)]), /could not answer/);
 });

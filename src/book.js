@@ -68,4 +68,13 @@ export function unsupported(text, ids, book) {
     return !(words.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).some((w) => { const v = +w.replaceAll(',', ''); return [1, 1e3, 1e6, 1e9].some((k) => v * k > 31 && Math.abs(v * k - f.value) <= f.slack); });
   }).map((f) => f.text);
 }
+const UP = /\b(?:rose|rises?|risen|rising|grew|grows?|grown|growing|increas\w+|up|jump\w*|climb\w*|gain\w*|higher|widen\w*|improv\w+)\b/gi, DOWN = /\b(?:fell|falls?|fallen|falling|declin\w+|decreas\w+|down|dropp?\w*|shr[aiu]nk\w*|lower|narrow\w*|slipp?\w*|lost|worsen\w*)\b/gi;
+/** A change of -5% is not a rise of 5%. Looks at figures whose own source is a change, and at the last word of movement before each. */
+export function wrongWay(text, book) {
+  const bad = []; for (const m of String(text).matchAll(/([^.;:?!\n]{0,90}?)((?:[$€£]\s?)?\d[\d,]*(?:\.\d+)?\s?(?:%|per ?cent|percentage points?|points?|bn\b|billion|million|thousand)?)[^\d[\n.]{0,24}\[([FS]\d+)\]/gi)) {
+    const e = book.entries[m[3]], f = figuresIn(m[2])[0]; if (!e || typeof e.value !== 'number' || !f || !/\b(?:change|growth)\b/i.test(e.label) || /\b(?:fall|drop|decline|decrease|unchanged|exchange)\b/i.test(e.label) || Math.abs(Math.abs(e.value) - f.value) > f.slack) continue;
+    const last = (re) => [...m[1].matchAll(re)].at(-1)?.index ?? -1, up = last(UP), down = last(DOWN); if (up < 0 && down < 0) continue; if (e.value < 0 ? up > down : e.value > 0 && down > up) bad.push(`“${m[0].trim().slice(-110)}”, while ${e.id} is ${e.value < 0 ? 'a fall' : 'a rise'}`);
+  }
+  return bad;
+}
 export const refsIn = (text) => [...String(text).matchAll(/\[([FSQB]\d+(?:\s*,\s*[FSQB]\d+)*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/));

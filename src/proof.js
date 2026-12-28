@@ -34,7 +34,8 @@ export function proofed(finish, places, { mind, till, book, note, doubt }) {
     const r = structuredClone(given); finish.run(r, agent); let out; // The checks by code come first, because they cost nothing.
     try { out = await proofread(places(r), { mind, till, book }); } catch (e) { if (['money', 'stopped', 'fatal'].includes(e.code)) throw e; note('snag', `The source checker could not read this: ${e.message}`); return finish.run(r, agent); }
     for (const s of out.swapped) note('proof', `${s.where}: ${s.ref} was the wrong source, ${s.better} is the right one. ${s.why}`);
-    if (out.wrong.length && returns++ < 2) throw new Error(`The source checker sent this back. ${out.wrong.map((w) => `In ${w.where}, “${w.line.slice(0, 260)}” cites ${w.ref}, but ${w.why}`).join(' ')} Cite the source that does support each one, or change what it says.`);
+    // The work stands while its author corrects it. If they never do, the reader must see the doubt.
+    if (out.wrong.length && returns++ < 2) { doubt?.(out.wrong, r); throw new Error(`The source checker sent this back. ${out.wrong.map((w) => `In ${w.where}, “${w.line.slice(0, 260)}” cites ${w.ref}, but ${w.why}`).join(' ')} Cite the source that does support each one, or change what it says.`); }
     const done = finish.run(r, agent); if (out.wrong.length) doubt?.(out.wrong, r); return done;
   } };
 }

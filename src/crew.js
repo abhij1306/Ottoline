@@ -2,7 +2,7 @@
 // They can be switched off, given extra instructions, or joined by specialists the owner writes.
 import { Agent, MODELS } from './claude.js';
 import { obj, str, list } from './bench.js';
-import { refsIn, unsupported } from './book.js';
+import { refsIn, unsupported, wrongWay } from './book.js';
 
 const READ = ['filings', 'search_filing', 'read_filing', 'quote', 'reported_number'], WEB = ['search_web', 'read_page', 'quote_page'], COUNT = ['figures', 'find_lines', 'sum'], CASE = ['case_files', 'open_case_file', 'take_cell', 'note_from_pdf', 'test_ledger', 'ask_ledger'];
 /** All that works on private books, where there are no public filings. */
@@ -52,12 +52,13 @@ const FINDING = obj({
 export function checkText(text, extra, book, where) {
   const refs = refsIn(text); for (const id of [...refs, ...extra]) book.get(id);
   const near = [...refs, ...extra].flatMap((id) => [...book.roots(id)]), bad = unsupported(text, near, book); if (bad.length) throw new Error(`In ${where}, these figures match none of the evidence cited: ${bad.join('; ')}. Cite the reference that holds each one, work it out with "sum", or take it out.`);
+  const turned = wrongWay(text, book); if (turned.length) throw new Error(`In ${where}, the direction is wrong: ${turned.join('; ')}.`);
 }
 export const ACCUSES = /\b(fraud(?:ulent)?|lied|lying|cheat(?:ed|ing)?|cooked? the books|cooking the books|criminal(?:ly)?|scam|deceiv\w+|falsif\w+|you should (?:buy|sell)|strong (?:buy|sell)|(?:buy|sell) rating|price target)\b/i;
 const calm = (t, where, book, ids) => { const m = ACCUSES.exec(t.replace(/“[^”]*”|"[^"]*"/g, '')); if (m && !ids.some((id) => book.entries[id]?.text?.toLowerCase().includes(m[0].toLowerCase()))) throw new Error(`${where} says "${m[0]}". State what the figures show and leave the judgement to the reader.`); };
 
 const GRAVE = /\b(indict\w*|subpoena\w*|investigat\w*|adverse opinion|material weakness\w*|lawsuit\w*|charged with)\b/i;
-export function finishFindings(key, { book, findings }) {
+export function finishFindings(key, { book, findings, gauge = () => undefined }) {
   return {
     name: 'hand_in', description: 'Hands your work to Ottoline. Give at most four findings, strongest first, and leave out anything weak. Findings are checked; if one is sent back, correct it and hand in everything again.',
     input_schema: obj({ findings: { type: 'array', items: FINDING }, holds: list('Things you checked that hold up, one sentence each, with references after any figure'), not_done: list('What you could not check, and why'), note: str('What Ottoline should know, in two sentences at most') }, ['findings', 'holds', 'not_done', 'note']), say: (i) => `hands in ${i.findings.length} finding${i.findings.length === 1 ? '' : 's'}`,
@@ -67,7 +68,7 @@ export function finishFindings(key, { book, findings }) {
       r.holds.forEach((h) => checkText(h, [], book, 'what holds'));
       // Work handed in again replaces what this agent handed in before.
       for (const [id, f] of Object.entries(findings)) if (f.by === key) delete findings[id];
-      const made = r.findings.map((f, i) => { const id = `${key}-${i + 1}`; findings[id] = { id, by: key, ...f, evidence: [...new Set([...f.evidence, ...refsIn(f.says)])] }; return { id, title: f.title, amount: { ref: f.amount, value: book.get(f.amount).value, unit: book.get(f.amount).unit }, says: f.says, question: f.question }; });
+      const made = r.findings.map((f, i) => { const id = `${key}-${i + 1}`; findings[id] = { id, by: key, ...f, evidence: [...new Set([...f.evidence, ...refsIn(f.says)])] }; return { id, title: f.title, amount: { ref: f.amount, value: book.get(f.amount).value, unit: book.get(f.amount).unit, of_a_quarters_sales: gauge(book.get(f.amount)) }, says: f.says, question: f.question }; });
       return { ...r, findings: made };
     },
   };

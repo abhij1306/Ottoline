@@ -10,6 +10,7 @@ import { Web } from './web.js';
 import { TOOLSETS } from './crew.js';
 import { crewOf, Examination, READERS } from './ottoline.js';
 import { reportFiles } from './report.js';
+import { plainWords } from './plain.js';
 import { Sec } from './sec.js';
 
 const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, guests: 0, box: true, porter: { on: false, begins: false } };
@@ -85,6 +86,12 @@ export class Studio {
     const c = this.company(s.company.cik); c.rulings = [...c.rulings.filter((r) => !(r.exam === id && r.finding === finding)), ...(ruling ? [{ exam: id, finding, title: f.title, ruling, why: cut(why, 400) }] : [])].slice(-60); this.write(`companies/${c.cik}.json`, c); return s.rulings;
   }
   async refile(id) { const s = this.exam(id), { box } = await this.tools(); if (!box) throw new Error('Box is not connected, or is switched off in Settings.'); delete s.box_problem; await this.fileInBox(s, box); this.write(`exams/${id}.json`, s); if (s.box_problem) throw new Error(s.box_problem); return s.filed; }
+
+  /** Writes the plain version of a finished report that has none, such as when the money ran out on the last step. */
+  explain(id) {
+    const s = this.exam(id); if (s.status !== 'done' || !s.report) throw new Error('That report is not finished.');
+    this.begin('plain words', s.company.cik, async (job) => { const x = new Examination({ ...(await this.tools()), sec: this.sec, settings: { ...this.settings(), limit: 1 }, state: s, stop: () => job.stop }); s.plain = await plainWords(s, { mind: x.mind, till: x.till, book: x.book, note: (k, t) => x.note('ottoline', k, t) }); s.spent.usd = (s.spent.usd ?? 0) + x.till.usd; x.note('ottoline', 'does', 'puts it in plain words'); this.write(`exams/${id}.json`, s); }); return { id };
+  }
 
   talk(cik, words) {
     const c = this.company(cik), text = cut(words, 2000); if (!text) throw new Error('Say something first.'); const latest = this.exams().find((e) => e.cik === cik && e.status === 'done') ?? this.exams().find((e) => e.cik === cik), s = latest ? this.exam(latest.id) : { company: { cik, name: c.name, ticker: c.ticker, ...(c.own && { own: true, unit: c.unit }) } };

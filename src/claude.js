@@ -20,7 +20,7 @@ export class Purse {
 }
 
 export class Mind {
-  constructor({ client, purse, model = MODEL }) { Object.assign(this, { client, purse, model }); }
+  constructor({ client, purse, model = MODEL, pause = 2000 }) { Object.assign(this, { client, purse, model, pause }); }
   static over(base, purse) { return new Mind({ client: new Anthropic({ baseURL: base, apiKey: 'added-by-the-connector', maxRetries: 3 }), purse }); }
   async turn({ system, tools, messages, effort = 'medium', model = this.model }) {
     await this.purse.check(); let r;
@@ -33,7 +33,9 @@ export class Mind {
     } catch (e) {
       if (/spend|billing|credit balance|usage limit/i.test(e.message)) throw Object.assign(new Error('The Claude account has reached its own spending cap or credit.'), { code: 'money' });
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw Object.assign(new Error('Claude refused the connection. Check the Anthropic connector on Fly.io.'), { code: 'fatal' });
-      if (e instanceof Anthropic.APIError || again > 1) throw new Error(`Claude could not answer: ${String(e.message).slice(0, 300)}`);
+      // A dropped line, a full queue or a server fault passes. A request that is wrong stays wrong.
+      if ((e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status)) || again > 2) throw new Error(`Claude could not answer: ${String(e.message).slice(0, 300)}`);
+      await new Promise((go) => setTimeout(go, this.pause * 3 ** again));
     }
     const usd = priceOf(r.usage, model); await this.purse.add(usd); return { message: r, usd };
   }

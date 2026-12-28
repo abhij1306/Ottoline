@@ -17,7 +17,7 @@ export const sec = { lookUp: async () => [{ cik: company.cik, ticker: 'TEA', nam
 export class Script {
   constructor(script) { Object.assign(this, { script, at: {}, seen: [] }); }
   async turn({ system, messages, tools }) {
-    const who = /^You are (.+?), (?:a specialist|who)/.exec(system)[1]; if (who === 'The source checker' && !this.script[who]) return { usd: 0.01, message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'p', name: 'report_wrong', input: { wrong: [] } }] } };
+    const who = /^You are (.+?), (?:a specialist|who)/.exec(system)[1]; const quiet = { 'The source checker': ['report_wrong', { wrong: [] }], 'The plain-words checker': ['report_misleading', { misleads: [] }] }[who]; if (quiet && !this.script[who]) return { usd: 0.01, message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'p', name: quiet[0], input: quiet[1] }] } };
     const n = (this.at[who] = (this.at[who] ?? -1) + 1); this.seen.push({ who, tools: tools.map((t) => t.name), messages: structuredClone(messages) });
     const step = this.script[who]?.[n]; if (!step) throw new Error(`The script for ${who} has no turn ${n}: ${JSON.stringify(messages.at(-1)).slice(0, 600)}`); const calls = typeof step === 'function' ? step(messages) : step;
     return { usd: 0.01, message: { stop_reason: 'tool_use', content: calls.map(([name, input], i) => ({ type: 'tool_use', id: `t${who.length}${n}${i}`, name, input })) } };
