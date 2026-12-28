@@ -90,7 +90,7 @@ figure{margin:20px 0;max-width:720px}figcaption{font-weight:600}figure svg{width
 /* what you say stays at the foot of the screen */
 #talkbar{position:sticky;bottom:0;z-index:5;background:#fff;border-top:2px solid var(--n);padding:12px var(--gut)}#talkbar form{display:flex;gap:10px}#talkbar form input#talk{flex:1;border-radius:24px;background:#fff;padding-inline:22px;border-color:var(--b)}
 .starts{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;scrollbar-width:none;padding:3px}.starts button{flex:none;min-height:44px;border-color:var(--p);background:var(--p);padding-inline:18px}.starts button:hover{border-color:var(--b)}
-.starts .mine.mine{flex:none;min-height:44px;border:2px solid var(--b);border-radius:24px;color:var(--b);font-weight:600;padding-inline:18px}
+.starts .mine.mine{flex:none;min-height:44px;border:2px solid var(--p);background:var(--p);border-radius:24px;color:inherit;font-weight:600;padding-inline:18px}
 .plus.plus{flex:0 0 48px;padding:0;justify-content:center;border:2px solid var(--b);border-radius:50%;font-size:28px;color:var(--b);line-height:1}.plus:hover{background:var(--soft)}
 #notice{position:fixed;left:50%;bottom:96px;translate:-50% 0;background:var(--n);color:#fff;padding:14px 22px;border-radius:26px;max-width:min(560px,92vw);z-index:9}
 @media(max-width:1320px){.brand span{display:none}header{grid-template-columns:auto 1fr;background:var(--p)}.brand{background:var(--b)}}
@@ -109,3 +109,4 @@ figure{margin:20px 0;max-width:720px}figcaption{font-weight:600}figure svg{width
 @media(max-width:700px){.well>div{grid-template-columns:1fr}.hundred button{grid-template-columns:1fr auto;padding:10px 0}.hundred i{grid-column:1/-1;grid-row:2}.hundred small{grid-column:1/-1}}
 @media(max-width:900px){.memory-door.memory-door{display:none}}
 .start+h3,details+h3{margin-top:26px}
+@media(max-width:600px){#wall select{padding:8px 0 8px 4px;font-size:16px;letter-spacing:-.02em}.right.right{gap:6px;padding-left:8px!important}header:has(.files-door) #doors{padding-right:12px}}

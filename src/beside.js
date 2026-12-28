@@ -6,7 +6,7 @@ import { spoken } from './quick.js';
 const TRADES = (() => { try { return JSON.parse(readFileSync(new URL('./trades.json', import.meta.url))); } catch { return {}; } })();
 /** The name people use, without the legal ending. */
 export const short = (name) => {
-  const n = /[a-z]/.test(name) ? name : name.replace(/[A-Z']{4,}/g, (w) => w[0] + w.slice(1).toLowerCase());
+  const n = /[a-z]/.test(name) ? name : name.replace(/[A-Z']{4,}|\b(?:AIR|BAY|BIG|BOX|BUY|CAR|GAS|ICE|KEY|NEW|OIL|OLD|ONE|RED|SEA|SKY|SUN|TOP|THE|AND)\b/g, (w) => w[0] + w.slice(1).toLowerCase());
   return n.replace(/ \/[A-Z]{2,3}\/?$/i, '').replace(/,? (Inc|Corp|Corporation|Co|Company|Ltd|PLC|Technologies|Enterprise Co|Holdings?)\.?(?= |$)/gi, '').replace(/,$/, '').trim();
 };
 /** The listed companies nearest in size in the same line of business, or in the one next to it. */
