@@ -225,3 +225,14 @@ test('a rule she tested is laid out, kept, and held against the next files witho
   files[1][1] = csv([...PAY, ['20/06/2026', 'Harbour Cleaning Ltd', '77', 900, 'R Osei', '20/06/2026']]); const e = await s.easel(c.cik, true), t = e.tests.find((x) => x.rule); assert.equal(t.count, 2); assert.equal(e.book[t.rule].exact, true);
   files[2][1] = pdfOf([['A new agreement that says something else about the work in the evenings.']]); assert.match((await s.easel(c.cik, true)).tests.find((x) => /^Rule/.test(x.test)).why, /not in Contract/);
 });
+test('after a stop, she and her specialists go on from their own conversations, which are deleted at the end', async () => {
+  const seen = {}, broke = () => { throw Object.assign(new Error('You stopped the examination.'), { code: 'stopped' }); }, sends = ['dispatch', { specialist: 'raking', task: 'Look.', tell: 'Someone looks into it.' }];
+  const { s, c } = await studioWith({ Ottoline: [[['figures', { measures: ['sales'] }]], [sends], (m) => { seen.lead = structuredClone(m); return [sends]; }, broke], 'the Sudden-change finder': [looks, broke, (m) => { seen.mate = structuredClone(m); return broke(); }] });
+  const { id } = s.examine(c.cik); await s.job.done.catch(() => {}); assert.equal(s.exam(id).status, 'stopped'); s.examine(c.cik, '', id); await s.job.done.catch(() => {});
+  const roles = (m) => m.map((x) => x.role).join(); assert.equal(roles(seen.lead), 'user,assistant,user'); assert.match(JSON.stringify(seen.lead[2]), /tool_result.*interrupted here/); assert.equal(roles(seen.mate), 'user,assistant,user'); assert.match(JSON.stringify(seen.mate[0]), /The filed figures by quarter/); assert.doesNotMatch(JSON.stringify(seen.mate[2]), /The filed figures by quarter/);
+});
+test('she begins with three specialists at most, and sends others once she has read what came back', async () => {
+  const go = (k) => ['dispatch', { specialist: k, task: 'Look.', tell: 'Someone looks into it.' }], none = () => [['hand_in', { findings: [], holds: [], not_done: [], note: '' }]], names = Object.fromEntries(['raking', 'plumb', 'scales', 'provenance'].map((k) => [`the ${CREW[k].name}`, [none]])); let said;
+  const { s, c } = await studioWith({ Ottoline: [['raking', 'plumb', 'scales', 'provenance'].map(go), (m) => { said = JSON.stringify(m.at(-1)); return [go('provenance')]; }, [['hang_report', { opening: 'All fits.', keep: [], set_aside: [], kindest: 'None needed.', not_looked_at: [], next: 'The next filing.' }]]], ...names }); const { id } = s.examine(c.cik); await s.job.done; const e = s.exam(id);
+  assert.equal(e.status, 'done', e.problem); assert.match(said, /Three at a time/); assert.deepEqual(Object.keys(e.team).sort(), ['plumb', 'provenance', 'raking', 'scales']); assert.equal(s.read(`minds/${id}/ottoline.json`), null);
+});

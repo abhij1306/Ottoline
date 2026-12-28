@@ -36,7 +36,7 @@ export class Mind {
       if (/spend|billing|credit balance|usage limit/i.test(e.message)) throw Object.assign(new Error('The Claude account has reached its own spending cap or credit.'), { code: 'money' });
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw Object.assign(new Error('Claude refused the connection. Check the Anthropic connector on Fly.io.'), { code: 'fatal' });
       // A dropped line, a full queue or a server fault passes. A request that is wrong stays wrong.
-      if ((e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status)) || again > 2) throw new Error(`Claude could not answer: ${String(e.message).slice(0, 300)}`);
+      if ((e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status)) || again > 2) throw Object.assign(new Error(`Claude could not answer: ${String(e.message).slice(0, 300)}`), { status: e.status });
       await new Promise((go) => setTimeout(go, this.pause * 3 ** again));
     }
     const usd = priceOf(r.usage, model); await this.purse.add(usd); return { message: r, usd };
@@ -57,13 +57,17 @@ const show = (r) => { if (r?.blocks) return r.blocks; const t = typeof r === 'st
 /** One agent at work. It thinks, picks tools, reads what comes back, and goes on until its finishing tool accepts the work. */
 export class Agent {
   constructor({ mind, name, system, tools, finish, effort, model = MODEL, turns = 16, cap = Infinity, till, note = () => {}, hear = () => null }) { Object.assign(this, { mind, name, system, tools, finish, effort, model, turns, cap, till, note, hear, messages: [], usd: 0 }); }
+  /** Goes on from a conversation that was saved. `keep` saves it after every step, so a stop or a restart loses nothing. */
+  remember({ load, keep }) { const old = load(); if (old?.length) { this.messages = old; this.back = true; } this.keep = keep; return this; }
   async work(task) {
     // The conversation only ever grows, so an agent sent back to its work still remembers all of it.
-    this.push(task); let warned = 0; const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
+    const again = this.back && this.messages.length; this.push(task); let warned = 0; const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
     for (let n = 1; n <= this.turns + 4; n++) {
       // Whatever the owner said in the meantime is read before the next step.
       const heard = this.hear(); if (heard) this.push(heard);
-      this.till?.check(this.cap < Infinity); this.till?.hold(1); const { message: m, usd } = await this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort, model: this.model }).finally(() => this.till?.hold(-1)); this.usd += usd; this.till?.add(this.name, usd);
+      this.till?.check(this.cap < Infinity); this.till?.hold(1); const ask = () => this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort, model: this.model });
+      // A saved conversation may no longer be accepted, such as after an update. Then the work starts from the brief, which says what was handed in.
+      const { message: m, usd } = await ask().catch((e) => { if (!again || n > 1 || e.status !== 400) throw e; this.messages = []; this.push(task); return ask(); }).finally(() => this.till?.hold(-1)); this.usd += usd; this.till?.add(this.name, usd);
       if (m.stop_reason === 'refusal') throw new Error(`Claude declined this part of the work${m.stop_details?.explanation ? `: ${m.stop_details.explanation}` : '.'}`);
       if (m.stop_reason === 'max_tokens') throw new Error('The answer was cut off.');
       this.messages.push({ role: 'assistant', content: m.content });
@@ -80,7 +84,7 @@ export class Agent {
         } catch (e) { if (['money', 'fatal', 'stopped'].includes(e.code)) throw e; this.note('snag', `${c.name.replaceAll('_', ' ')}: ${e.message.slice(0, 300)}`); return { type: 'tool_result', tool_use_id: c.id, is_error: true, content: e.message.slice(0, 3000) }; }
       }));
       this.messages.push({ role: 'user', content: late && !done ? [...back, { type: 'text', text: `Time is nearly up. Call ${this.finish.name} now with what you have, and say what you did not get to.` }] : back });
-      if (done) return done.value;
+      this.keep?.(this.messages); if (done) return done.value;
     }
     throw new Error(`${this.name} ran out of time without finishing.`);
   }

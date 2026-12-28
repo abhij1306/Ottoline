@@ -1,6 +1,6 @@
 // The studio: what is on the wall, the settings, one job at a time, and the check for new filings, which the owner may put on a daily clock.
 import { execFile } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Box } from './box.js';
 import { Mind, Purse } from './claude.js';
@@ -31,6 +31,8 @@ export class Studio {
     // A restart in the middle of a job leaves it half done. Say so instead of showing it as still running.
     for (const e of this.exams()) if (e.status === 'working') this.write(`exams/${e.id}.json`, { ...this.read(`exams/${e.id}.json`), status: 'stopped', problem: 'The studio restarted before this was finished.' });
   }
+  /** Each agent's own conversation in an examination, kept until the report is done. */
+  minds(id) { return (key) => { const f = `minds/${id}/${key.replace(/\W/g, '')}.json`; return { load: () => this.read(f), keep: (m) => { mkdirSync(join(this.root, 'minds', id), { recursive: true }); this.write(f, m); } }; }; }
   read(f) { try { return JSON.parse(readFileSync(join(this.root, f), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
   write(f, v) { const p = join(this.root, f); writeFileSync(`${p}.new`, JSON.stringify(v)); renameSync(`${p}.new`, p); return v; }
   settings() { return { ...DEFAULTS, ...this.read('settings.json') }; }
@@ -78,9 +80,9 @@ export class Studio {
     this.begin('examination', cik, async (job) => {
       job.state = state; save();
       try {
-        const x = new Examination({ ...(await this.tools()), sec: this.sec, settings, state, rules: c.keeps, stop: () => job.stop, hear: () => job.words.splice(0), saved: () => { if (Date.now() - last > 1500) { last = Date.now(); state.spent = tally(x.till); save(); } } });
+        const x = new Examination({ ...(await this.tools()), sec: this.sec, settings, state, rules: c.keeps, minds: this.minds(id), stop: () => job.stop, hear: () => job.words.splice(0), saved: () => { if (Date.now() - last > 1500) { last = Date.now(); state.spent = tally(x.till); save(); } } });
         try { await x.run({ focus: state.focus, past: c.rulings.slice(-20), resumed: !!was }); } finally { state.spent = tally(x.till); }
-        state.status = 'done'; const now = this.company(cik); this.write(`companies/${cik}.json`, { ...now, news: [], seen: c.own ? undefined : ((await this.sec.company(cik)).filings[0]?.id ?? now.seen) }); save(); await this.fileInBox(state, x.box); if (job.words.length) { const left = job.words.splice(0).join('\n'); this.next = () => { try { this.talk(cik, left, true); } catch (e) { console.error(e.message); } }; }
+        state.status = 'done'; rmSync(join(this.root, 'minds', id), { recursive: true, force: true }); const now = this.company(cik); this.write(`companies/${cik}.json`, { ...now, news: [], seen: c.own ? undefined : ((await this.sec.company(cik)).filings[0]?.id ?? now.seen) }); save(); await this.fileInBox(state, x.box); if (job.words.length) { const left = job.words.splice(0).join('\n'); this.next = () => { try { this.talk(cik, left, true); } catch (e) { console.error(e.message); } }; }
       } catch (e) { state.status = 'stopped'; state.problem = e.message; throw e; } finally { save(); }
     }); return { id };
   }
