@@ -11,7 +11,7 @@ export const short = (name) => {
 };
 /** The listed companies nearest in size in the same line of business, or in the one next to it. */
 export function rivalsOf(sic, ticker, most = 4) {
-  if (!sic) return [];
+  if (!sic || +sic === 7389) return []; // 7389 is “business services, other”: a marketplace and a payments bank share it, and are no rivals.
   const all = Object.entries(TRADES).flatMap(([s, list]) => list.map(([t, name, place]) => ({ s, ticker: t, name, place }))), me = all.find((c) => c.ticker === ticker)?.place ?? 900, out = [], apart = (c) => Math.abs(Math.log(c.place / me));
   for (const n of [4, 3]) for (const c of all.filter((x) => x.s.slice(0, n) === String(sic).slice(0, n) && x.ticker !== ticker).sort((a, b) => apart(a) - apart(b))) if (out.length < most && !out.some((o) => o.ticker === c.ticker)) out.push({ ticker: c.ticker, name: short(c.name) });
   return out;

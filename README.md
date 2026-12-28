@@ -2,6 +2,8 @@
 
 **Ottoline reads every payment and finds what doesn’t fit. She is an AI agent that tells you, in plain words, what is worth asking about.** She sends out a team of specialist agents, has one of them look for a normal explanation, and gives you a short list: what she found, why it matters, what would normally explain it, and the question to ask. Every figure opens to show where it came from.
 
+Name a company and press **Find out why**: she opens its filings, shows each step as she takes it, and sets the cause beside the figure. For Etsy it takes about 15 seconds to see that $840 million of its $987 million profit was the sale of one business. The answer is kept until the figures change, so it is paid for once.
+
 Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.dev) and uses four Sprites connectors: Anthropic, Box, Exa and Deepgram.
 
 ## What she does

@@ -8,7 +8,7 @@ import { dropped } from './src/ledger.js';
 import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/card.png': ['card.png', 'image/png'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/sweep.js': ['sweep.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/card.png': ['card.png', 'image/png'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const squeeze = promisify(gzip);
@@ -58,7 +58,10 @@ const door = (owner) => createServer(async (req, res) => {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await studio.give(q.get('cik'), q.get('name') || 'file.txt', await fileOf(req, /\.(?:mp3|m4a|wav)$/i.test(q.get('name') ?? '') ? 45 : 20)));
     } else if (req.method === 'POST' && pathname === '/api/ask') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
-      const { id, cik, words, chat } = await bodyOf(req); return send(res, 200, await studio.guest(id, words, chat, from(req), cik));
+      const { id, cik, words, chat, why } = await bodyOf(req); if (!/ndjson/.test(req.headers.accept ?? '')) return send(res, 200, await studio.guest(id, words, chat, from(req), cik, { why }));
+      // Her steps are sent as she takes them, one line of JSON each, and the answer last.
+      const line = (x) => { if (!res.headersSent) res.writeHead(200, { ...HEADERS, 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); if (!res.destroyed) res.write(`${JSON.stringify(x)}\n`); };
+      try { line(await studio.guest(id, words, chat, from(req), cik, { why, step: (x) => line({ step: x }) })); } catch (e) { line({ error: e.message }); } return res.end();
     } else if (req.method === 'POST' && owner && DO[pathname.slice(5)] && pathname.startsWith('/api/')) {
       // A page on another site must not be able to press the owner's buttons.
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });

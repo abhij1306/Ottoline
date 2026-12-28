@@ -33,3 +33,7 @@ test('a visitor can challenge a quick check, within the same limits, but not a c
   const own = s.hangOwn('Lantern', 'GBP'); for (const x of [own.cik, undefined, '../settings']) await assert.rejects(s.guest(undefined, 'What is in it?', [], '203.0.113.9', x), /Which company/);
   let ok = 0; for (let i = 0; i < 30; i++) await s.guest(undefined, 'I doubt finding 1', [], '203.0.113.8', cik).then(() => ok++, () => {}); assert.ok(ok >= 1 && ok <= 12, `${ok}`);
 });
+test('why a check stands out is looked up once, and only for a check that did', async () => {
+  const { s } = await showing('Because.'); s.save({ guests: 1 }); const e = await s.easel('TEA', false), x = e.tests.find((t) => t.result === 'stands out' && t.sides), steps = []; await assert.rejects(s.guest(undefined, '', [], '203.0.113.7', e.company.cik, { why: 'No such check' }), /no such finding/); if (!x) return;
+  const ask = () => s.guest(undefined, '', [], '203.0.113.7', e.company.cik, { why: x.test, step: (y) => steps.push(y) }); assert.equal((await ask()).text, 'Because.'); assert.ok(steps.every((y) => y.text && !/undefined/.test(y.text))); s.save({ guests: 0 }); assert.equal((await ask()).text, 'Because.', 'the kept answer costs nothing');
+});
