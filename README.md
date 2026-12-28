@@ -1,6 +1,6 @@
 # Ottoline
 
-**Ottoline is an AI agent that checks company accounts and tells you, in plain words, what is worth asking about.** She sends out a team of specialist agents, makes one of them argue the innocent explanation, and gives you a short list: what she found, why it matters, why it may be fine, and the question to ask. Every figure opens to show where it came from.
+**Ottoline is an AI agent that checks company accounts and tells you, in plain words, what is worth asking about.** She sends out a team of specialist agents, has one of them look for a normal explanation, and gives you a short list: what she found, why it matters, what would normally explain it, and the question to ask. Every figure opens to show where it came from.
 
 Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.dev) and uses four Sprites connectors: Anthropic, Box, Exa and Deepgram.
 
@@ -9,7 +9,7 @@ Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.de
 1. **Reads the numbers.** Code takes the figures a company files with the US regulator and works out each single quarter. Companies print cash flow as "the year so far", and never print their last quarter alone, so some of these numbers appear nowhere in the filings.
 2. **Gives each specialist a job** about this company: which quarters, which filings, what looks odd.
 3. **Sends weak work back.** In her first real examination a specialist's headline claimed more than its evidence showed. She checked the filings herself and returned it.
-4. **Hears the other side.** One agent's whole job is to argue the innocent explanation.
+4. **Looks for a normal explanation.** That is one agent's whole job, for every finding.
 5. **Sets two things side by side.** Every finding is shown as the two figures or two real quotations that do not fit, one on each side of the page.
 6. **Writes the answer in everyday words**, with the full working behind it. She also lists what she checked and found fine, and what she could not check. The report and its evidence go to your Box.
 
@@ -37,7 +37,7 @@ Requests that need no judgement, such as "compare with Dell" or "show me the num
 | Payments checker | Tests your own lists of payments, for example for repeats |
 | Supplier checker | Looks at who gets the money: large shares, look-alike names, split payments |
 | Contracts and rules checker | Holds your contracts, rules and letters against the payments |
-| Devil's advocate | Argues for the innocent explanation of every finding |
+| Explanation finder | Looks for a normal explanation of every finding |
 
 The earnings-call listener needs the Deepgram connector, and Exa to find recordings. The payments, supplier and contracts checkers work only on private books.
 
@@ -91,7 +91,7 @@ A language model that writes numbers will sooner or later write a wrong one. So 
 
 - Every filed figure, quotation and calculation goes into an **evidence book** with a reference such as `F95`. Code does the arithmetic.
 - A finding is refused if it contains a figure that is not in the evidence it cites, if a quotation is not word for word in the filing, or if it accuses anyone. It is also refused if it says a figure rose when it fell.
-- **She may not ignore the defence.** If the devil's advocate says a finding is wrong or explained, she must drop it or write down why she keeps it, and you can read the reason.
+- **She may not ignore a normal explanation.** If the explanation finder says a finding is wrong or explained, she must drop it or write down why she keeps it, and you can read the reason.
 - **A credit cancels a repeat.** Payments that were already taken back are not reported as paid twice.
 - **A source checker** who has not seen the work holds every sentence against the source it cites. In one examination of 74 texts it found two references swapped between two findings, both to real quotations, and put them right.
 - Open any finding's full working and choose **"Try to get a wrong number past her"**. It runs that same check on whatever you type.

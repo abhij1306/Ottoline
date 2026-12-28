@@ -31,8 +31,8 @@ export const CREW = {
     brief: 'You ask who gets the money. Never read a long list page by page: ask_ledger does the work. Group the entries by party, by month and by kind. Look for parties that take a large or fast-growing share, one party written under two names, a sum split into parts that each stay small, payments that come at an odd rhythm, credits that never came back, and a kind of spending that jumps in one month. Look at the entries behind each before you call it anything. Salaries, rent, grants and framework contracts are often the answer. Someone who receives money has done nothing wrong by receiving it: write about the payments, not the person.' },
   archivist: { name: 'Contracts and rules checker', does: 'Holds your contracts, rules and letters against the payments.', tools: PRIVATE, needs: 'files', private: true,
     brief: 'You hold the papers against the ledger. Open every document in the case folder that is not a list of entries: contracts, approval rules, price lists, letters, notes. Take each promise or rule that can be tested, such as a price, a limit, a date or a named approver, and hold it against the entries: quote_paper for the exact line, then test_rule, which reads the whole list for you. If there are no such papers, say so and hand in no findings: an empty hand is a good answer.' },
-  defence: { name: 'Devil’s advocate', does: 'Argues for the innocent explanation of every finding before you see it.', tools: [...COUNT, ...READ, ...WEB, 'fit_line'], last: true,
-    brief: 'You argue for the company. For each finding, look for the best innocent explanation in the filings, in what management said on its earnings calls, in the accounting rules and the trade, and test it with figures where you can. Do not defend with vague comfort. If the finding is wrong, misreads a line or compares unlike things, say so plainly. If the honest answer is that nothing explains it, say that.' },
+  defence: { name: 'Explanation finder', does: 'Looks for a normal explanation of every finding before you see it.', tools: [...COUNT, ...READ, ...WEB, 'fit_line'], last: true,
+    brief: 'You argue for the company. For each finding, look for the best normal explanation in the filings, in what management said on its earnings calls, in the accounting rules and the trade, and test it with figures where you can. Do not defend with vague comfort. If the finding is wrong, misreads a line or compares unlike things, say so plainly. If the honest answer is that nothing explains it, say that.' },
 };
 
 export const RULES = `House rules, which nobody may set aside:
@@ -76,11 +76,11 @@ export function finishFindings(key, { book, findings, gauge = () => undefined })
 }
 export function finishDefence({ book, findings, wanted }) {
   return {
-    name: 'rest_case', description: 'Hands in the defence of every finding you were given.', say: () => 'rests the case for the company',
-    input_schema: obj({ cases: { type: 'array', items: obj({ finding: str('Finding id'), says: str('The best innocent explanation in two to four sentences, with references after any figure'), weight: { type: 'string', enum: ['explains it', 'explains part of it', 'does not explain it', 'the finding is wrong'] } }, ['finding', 'says', 'weight']) } }, ['cases']),
+    name: 'rest_case', description: 'Hands in the normal explanation of every finding you were given.', say: () => 'finishes its explanations',
+    input_schema: obj({ cases: { type: 'array', items: obj({ finding: str('Finding id'), says: str('The best normal explanation in two to four sentences, with references after any figure'), weight: { type: 'string', enum: ['explains it', 'explains part of it', 'does not explain it', 'the finding is wrong'] } }, ['finding', 'says', 'weight']) } }, ['cases']),
     run({ cases }) {
       const lacking = wanted().filter((id) => !cases.some((c) => c.finding === id)); if (lacking.length) throw new Error(`You have not answered ${lacking.join(', ')}.`);
-      for (const c of cases) { const f = findings[c.finding]; if (!f) throw new Error(`There is no finding ${c.finding}.`); checkText(c.says, [f.amount, ...f.evidence], book, `the defence of ${c.finding}`); calm(c.says, `the defence of ${c.finding}`, book, f.evidence); }
+      for (const c of cases) { const f = findings[c.finding]; if (!f) throw new Error(`There is no finding ${c.finding}.`); checkText(c.says, [f.amount, ...f.evidence], book, `the explanation of ${c.finding}`); calm(c.says, `the explanation of ${c.finding}`, book, f.evidence); }
       for (const c of cases) findings[c.finding].defence = { says: c.says, weight: c.weight }; return { cases };
     },
   };
