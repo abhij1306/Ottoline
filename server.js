@@ -31,18 +31,20 @@ async function drop(req, q) {
   const hour = Math.floor(Date.now() / 36e5); if (drops.hour !== hour) drops = { hour, n: 0 }; if (++drops.n > 120) throw new Error('Many people are dropping files just now. Try again in an hour.');
   const data = await fileOf(req, 5), unit = q.get('unit'); return dropped(q.get('name') || 'list.csv', data, ['USD', 'GBP', 'EUR', 'INR'].includes(unit) ? unit : 'amount');
 }
+/** Where a visitor comes from, as Fly.io's own proxy reports it. */
+const from = (req) => String(req.headers['fly-client-ip'] ?? '').slice(0, 60) || String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim().slice(0, 60);
 const door = (owner) => createServer(async (req, res) => {
   try {
     const { pathname, searchParams: q } = new URL(req.url, 'http://x');
     if (req.method === 'GET') {
       if (FILES[pathname]) { const [f, type] = FILES[pathname]; return send(res, 200, await readFile(new URL(`./public/${f}`, import.meta.url)), type); }
       if (pathname === '/api/studio') return send(res, 200, await studio.view(owner));
-      if (pathname === '/api/exam') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' });
+      if (pathname === '/api/exam') { let e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); if (!owner) e = studio.open(e);
         const { book, log = [], ...rest } = e, from = Math.max(0, +q.get('from') || 0); if (owner) return send(res, 200, { ...rest, book, log: log.slice(from), logged: log.length });
         // Visitors see the examination, but not the owner's rulings, Box files or costs.
         const { rulings, filed, box_problem, spent, focus, settings, notes, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log: log.filter((l) => l.kind !== 'hears') } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who) && l.kind !== 'hears') }), logged: log.length }); }
-      if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner));
-      if (pathname === '/api/beside') return send(res, 200, await studio.beside(q.get('cik'), q.get('rival') ?? '', owner));
+      if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner, from(req)));
+      if (pathname === '/api/beside') return send(res, 200, await studio.beside(q.get('cik'), q.get('rival') ?? '', owner, from(req)));
       if (pathname === '/api/rivals') return send(res, 200, await studio.rivals(q.get('cik')));
       if (pathname === '/api/find') return send(res, 200, (await studio.sec.lookUp((q.get('words') ?? '').slice(0, 60))).slice(0, 6));
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
@@ -50,12 +52,12 @@ const door = (owner) => createServer(async (req, res) => {
         const b = await studio.sound(q.get('id') ?? ''), m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''), from = m ? Math.min(+m[1], b.length - 1) : 0, to = m?.[2] ? Math.min(+m[2], b.length - 1) : b.length - 1;
         res.writeHead(m ? 206 : 200, { ...HEADERS, 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'content-length': to - from + 1, ...(m && { 'content-range': `bytes ${from}-${to}/${b.length}` }), 'cache-control': 'private, max-age=600' }); return res.end(b.subarray(from, to + 1)); }
       if (pathname === '/health') return send(res, 200, { ok: true });
-    } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await drop(req, q));
+    } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); studio.share(from(req), 'drops', 40, 'You have tested 40 files today, which is one visitor’s share.'); return send(res, 200, await drop(req, q));
     } else if (req.method === 'POST' && owner && pathname === '/api/give') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await studio.give(q.get('cik'), q.get('name') || 'file.txt', await fileOf(req, /\.(?:mp3|m4a|wav)$/i.test(q.get('name') ?? '') ? 45 : 20)));
     } else if (req.method === 'POST' && pathname === '/api/ask') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
-      const { id, words, chat } = await bodyOf(req); return send(res, 200, await studio.guest(id, words, chat));
+      const { id, words, chat } = await bodyOf(req); return send(res, 200, await studio.guest(id, words, chat, from(req)));
     } else if (req.method === 'POST' && owner && DO[pathname.slice(5)] && pathname.startsWith('/api/')) {
       // A page on another site must not be able to press the owner's buttons.
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });

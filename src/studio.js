@@ -1,4 +1,5 @@
 // The studio: what is on the wall, the settings, one job at a time, and the check for new filings, which the owner may put on a daily clock.
+import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,7 +49,9 @@ export class Studio {
   /** What listening needs. It uses no AI model of hers, only Deepgram and the search for the recording. */
   async ears(c) { c ??= this.fixed.ear || this.fixed.mind ? {} : await this.connect(); const web = this.settings().web && c.exa ? new Web({ base: c.exa, book: join(this.root, 'web.json') }) : null, ear = this.fixed.ear ?? (c.deepgram ? new Ear({ base: c.deepgram, dir: join(this.root, 'calls'), web, limit: () => this.settings().listen }) : null); this.hears = !!ear; return { ear, web }; }
   /** The calls she has listened to for a company. */
-  calls(cik) { return Ear.of(join(this.root, 'calls'), cik); }
+  calls(cik, owner = true) { return Ear.of(join(this.root, 'calls'), cik).filter((c) => owner || !c.file); }
+  /** An examination as a visitor may see it: nothing from a recording the owner gave her. */
+  open(e) { const mine = new Set(Ear.of(join(this.root, 'calls'), e.company.cik).filter((c) => c.file).map((c) => c.id)); return mine.size ? { ...e, tests: e.tests?.filter((t) => !mine.has(t.call)), book: Object.fromEntries(Object.entries(e.book ?? {}).filter(([, v]) => !mine.has(v.heard?.call))) } : e; }
   async tools() {
     const c = this.fixed.mind ? {} : await this.connect(), base = c.anthropic; if (!this.fixed.mind && !base) throw new Error('Ottoline has no mind yet. Connect Anthropic to this Sprite on Fly.io.');
     return { mind: this.fixed.mind ?? Mind.over(base, this.purse), box: this.settings().box ? (this.fixed.box ?? (c.box ? new Box({ base: c.box }) : null)) : null, ...(await this.ears(c)) };
@@ -63,17 +66,22 @@ export class Studio {
   hangOwn(name, unit) { const n = cut(name, 60).replace(/[/\\]/g, ' ').trim(); if (n.length < 2) throw new Error('Give it a name.'); if (this.companies().some((c) => c.name.toLowerCase() === n.toLowerCase())) throw new Error('There is one with that name already.'); const cik = `own${Date.now()}`; return this.write(`companies/${cik}.json`, { cik, own: true, unit: ['USD', 'GBP', 'EUR', 'INR'].includes(unit) ? unit : 'amount', name: n, ticker: '', trade: 'Private books', hung: new Date().toISOString(), rulings: [], chat: [], news: [], open: false }); }
   async drawer(cik) { const box = await this.cabinet(); if (!box) throw new Error('Box is not connected.'); const d = await box.drawers(this.company(cik).name); return { url: `https://app.box.com/folder/${d.cases}` }; }
   /** The canvas and the standard tests, with no AI. Visitors may ask for any company, up to a number a day. */
-  async easel(who, owner) {
-    if (/^own\d/.test(who)) { const c = this.company(who); if (!owner && !c.open) throw new Error('That is not on show.'); const box = await this.cabinet(), x = new Examination({ sec: this.sec, box, settings: this.settings(), state: { company: { cik: c.cik, name: c.name, ticker: '', own: true, unit: c.unit } }, rules: c.keeps, calls: this.calls(c.cik) }); await x.books(box ? await box.caseFiles(c.name) : []); return x.state; }
+  async easel(who, owner, from) {
+    if (/^own\d/.test(who)) { const c = this.company(who); if (!owner && !c.open) throw new Error('That is not on show.'); if (!owner) this.count(from); const box = await this.cabinet(), x = new Examination({ sec: this.sec, box, settings: this.settings(), state: { company: { cik: c.cik, name: c.name, ticker: '', own: true, unit: c.unit } }, rules: c.keeps, calls: this.calls(c.cik, owner) }); await x.books(box ? await box.caseFiles(c.name) : []); return x.state; }
     const [hit] = /^\d{10}$/.test(who) ? [{ cik: who }] : await this.sec.lookUp(String(who ?? '').slice(0, 60)); if (!hit) throw new Error('The SEC has no company by that name.');
-    this.quick ??= new Map(); const old = this.quick.get(hit.cik); if (old && Date.now() - old.at < 6 * 36e5) return old.x;
-    if (!owner) this.count();
+    this.quick ??= new Map(); const old = this.quick.get(hit.cik); if (old && Date.now() - old.at < 6 * 36e5) return owner ? old.x : this.open(old.x);
+    if (!owner) this.count(from);
     const c = await this.sec.company(hit.cik), x = new Examination({ sec: this.sec, calls: this.calls(hit.cik), settings: { ...this.settings(), quarters: 6 }, state: { company: { cik: c.cik, name: c.name, ticker: c.ticker } } }); const dull = `${c.name} files no recent quarterly figures that I can read. Funds and most foreign companies don’t. Try a US company, such as NVDA or BA.`;
     try { await x.easel(); } catch (e) { throw / 404 /.test(e.message) ? new Error(dull) : e; } if (x.state.easel.lines.length < 6) throw new Error(dull);
-    this.quick.set(hit.cik, { at: Date.now(), x: x.state }); if (this.quick.size > 40) this.quick.delete(this.quick.keys().next().value); return x.state;
+    this.quick.set(hit.cik, { at: Date.now(), x: x.state }); if (this.quick.size > 40) this.quick.delete(this.quick.keys().next().value); return owner ? x.state : this.open(x.state);
+  }
+  /** One visitor's share of the day, so that a script can't use up what is meant for everyone. The address is scrambled, held in memory and forgotten at midnight. Without an address only the limits for all visitors count. */
+  share(from, what, most, words, add = 1) {
+    if (!from) return; const day = new Date().toISOString().slice(0, 10); if (this.shares?.day !== day) this.shares = { day, salt: randomUUID(), of: new Map() };
+    const k = createHash('sha256').update(this.shares.salt + from).digest('hex').slice(0, 20), n = this.shares.of.get(k) ?? {}; if ((n[what] ?? 0) + (add || 1e-9) > most) throw new Error(words); if (this.shares.of.size > 5000) this.shares.of.clear(); this.shares.of.set(k, { ...n, [what]: (n[what] ?? 0) + add });
   }
   /** Visitors may look at a number of new companies a day. */
-  count() { const day = new Date().toISOString().slice(0, 10); if (this.looks?.day !== day) this.looks = { day, n: 0 }; if (++this.looks.n > 300) throw new Error('Visitors have looked at 300 new companies today, which is my limit. Try one that is already here.'); }
+  count(from) { this.share(from, 'looks', 60, 'You have looked at 60 new companies today, which is one visitor’s share. The ones here stay open.'); const day = new Date().toISOString().slice(0, 10); if (this.looks?.day !== day) this.looks = { day, n: 0 }; if (++this.looks.n > 300) throw new Error('Visitors have looked at 300 new companies today, which is my limit. Try one that is already here.'); }
   /** The same check that every finding went through, open to anyone who wants to try it. */
   check(id, finding, text) { const e = this.exam(id), f = e.findings[finding]; if (!f) throw new Error('There is no such finding.'); const book = new Book(e.book); return { bad: unsupported(cut(text, 1500), [f.amount, ...f.evidence, ...refsIn(text)].filter((x) => e.book[x]).flatMap((x) => [...book.roots(x)]), book) }; }
   /** Starts an examination, or goes on with one that stopped. */
@@ -157,8 +165,8 @@ export class Studio {
   /** What the quick checks say about a company, in a few lines. */
   async glance(name, owner = true) { const e = await this.easel(name, owner), odd = e.tests.filter((t) => t.result === 'stands out' && t.sides); return { cik: e.company.cik, name: e.company.name, ticker: e.company.ticker, ran: e.tests.filter((t) => t.result !== 'could not run').length, odd: odd.map((t) => `${t.sides.first} ${t.sides.second}`) }; }
   /** A company beside a rival, or beside itself a year ago. No AI. */
-  async beside(who, rival, owner) {
-    this.pairs ??= new Map(); const key = `${who}|${String(rival ?? '').toUpperCase()}`, old = this.pairs.get(key); if (old && Date.now() - old.at < 6 * 36e5) return old.x; if (!owner) this.count();
+  async beside(who, rival, owner, from) {
+    this.pairs ??= new Map(); const key = `${who}|${String(rival ?? '').toUpperCase()}`, old = this.pairs.get(key); if (old && Date.now() - old.at < 6 * 36e5) return old.x; if (!owner) this.count(from);
     const book = new Book(), bench = new Bench({ sec: this.sec, subject: { cik: who }, book }), r = beside(await bench.who(), rival ? await bench.who(rival) : null, book), x = { what: 'beside', beside: r, book: Studio.proof(book.entries, '', [{ beside: r }]) }; this.pairs.set(key, { at: Date.now(), x }); if (this.pairs.size > 60) this.pairs.delete(this.pairs.keys().next().value); return x;
   }
   async rivals(cik) { const c = await this.sec.company(cik); return rivalsOf(c.sic, c.ticker); }
@@ -167,16 +175,18 @@ export class Studio {
   /** What visitors' questions have cost today, and whether there is room for another. Nothing, unless the owner sets an amount. */
   guestsLeft() { const day = new Date().toISOString().slice(0, 10), g = this.read('guests.json') ?? { days: {} }; return { day, g, left: this.settings().guests - (g.days[day] ?? 0) - (this.guestsIn ?? 0) * GUEST }; }
   /** A visitor's question about something on show. She may only read, nothing is kept, and it has its own small daily limit. */
-  async guest(id, words, chat = []) {
+  async guest(id, words, chat = [], from) {
     const e = this.exam(id), c = this.company(e.company.cik), text = cut(words, 400); if (!this.onShow(id)) throw new Error('That is not on show.'); if (text.length < 3) throw new Error('Ask something first.');
     if (this.guestsLeft().left < GUEST) throw new Error('I have answered all the questions the owner allows for today. Everything else here still works.'); if ((this.guestsIn ?? 0) >= 2) throw new Error('I am answering two other people. Try again in a minute.');
-    this.guestsIn = (this.guestsIn ?? 0) + 1; awake('--for', '5m'); const s = structuredClone(e); delete s.rulings; delete s.focus; let x;
+    this.share(from, 'asks', 12, 'That was your twelfth question today, which is one visitor’s share. Everything that needs no AI still works.');
+    this.share(from, 'cents', 30, 'You have used one visitor’s share of today’s questions. Everything that needs no AI still works.', 0);
+    this.guestsIn = (this.guestsIn ?? 0) + 1; awake('--for', '5m'); const s = structuredClone(this.open(e)); delete s.rulings; delete s.focus; let x;
     try {
-      x = new Examination({ ...(await this.tools()), web: null, ear: null, calls: this.calls(c.cik), sec: this.sec, settings: { ...this.settings(), rules: [], limit: GUEST, web: false }, state: s });
+      x = new Examination({ ...(await this.tools()), web: null, ear: null, calls: this.calls(c.cik, false), sec: this.sec, settings: { ...this.settings(), rules: [], limit: GUEST, web: false }, state: s });
       const said = (Array.isArray(chat) ? chat : []).slice(-6).map((m) => ({ who: m?.who === 'ottoline' ? 'ottoline' : 'owner', text: cut(m?.text, 800) })), r = await x.talk(text, { chat: said, guest: true, desk: { check: (name) => this.glance(name, false) } });
       return { text: r.text, show: r.show, book: Object.fromEntries(Object.entries(Studio.proof(s.book, r.text, r.show)).map(([k, { url, ...v }]) => [k, c.own || k[0] === 'B' ? v : s.book[k]])) };
     } catch (err) { console.error('visitor', err.code ?? '', err.message); throw new Error(err.code === 'money' ? 'That question needs more work than a visitor’s question may cost. Try a narrower one.' : 'I could not answer that one with evidence. Try asking it another way.'); }
-    finally { this.guestsIn--; const { day, g } = this.guestsLeft(), usd = x?.till.usd ?? 0; this.write('guests.json', { days: { ...g.days, [day]: (g.days[day] ?? 0) + usd } }); if (!this.job && !this.guestsIn) awake('--release'); }
+    finally { this.guestsIn--; const { day, g } = this.guestsLeft(), usd = x?.till.usd ?? 0; this.share(from, 'cents', Infinity, '', usd * 100); this.write('guests.json', { days: { ...g.days, [day]: (g.days[day] ?? 0) + usd } }); if (!this.job && !this.guestsIn) awake('--release'); }
   }
   stop() { if (this.job) this.job.stop = true; }
 
@@ -207,6 +217,6 @@ export class Studio {
   onShow(id, cik = this.exam(id).company.cik) { return !!this.company(cik).open && this.exams().find((e) => e.cik === cik && e.status === 'done')?.id === id; }
   async view(owner) {
     const s = this.settings(), all = this.companies().filter((c) => owner || c.open), cik = new Set(all.map((c) => c.cik)), shown = this.exams().filter((e) => cik.has(e.cik) && (owner || this.onShow(e.id, e.cik))), j = this.job && cik.has(this.job.cik) ? { kind: this.job.kind, cik: this.job.cik, id: this.job.state?.id, started: this.job.started, steps: owner ? this.job.steps : undefined } : null;
-    return { owner, companies: all.map(({ chat, rulings, seen, notes, ...c }) => ({ ...c, ...(owner ? { chat, notes, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, hears: owner && this.hears, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
+    return { owner, companies: all.map(({ chat, rulings, seen, notes, keeps, ...c }) => ({ ...c, ...(owner ? { chat, notes, keeps, rulings: rulings.length } : { chat: [], news: [] }) })), exams: owner ? shown : shown.map(({ focus, problem, ...e }) => e), job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, hears: owner && this.hears, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
   }
 }

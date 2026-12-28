@@ -31,7 +31,7 @@ export const MEASURES = {
   total_assets: ['Total assets', 'point', 'Assets'],
   payables: ['Owed to suppliers', 'point', 'AccountsPayableCurrent', 'AccountsPayableTradeCurrent'],
   deferred_revenue: ['Paid ahead by customers', 'point', 'ContractWithCustomerLiabilityCurrent', 'DeferredRevenueCurrent', 'ContractWithCustomerLiability'],
-  debt: ['Long-term debt', 'point', 'LongTermDebtNoncurrent', 'LongTermDebt', 'LongTermDebtAndCapitalLeaseObligations'],
+  debt: ['Long-term debt', 'point', 'LongTermDebtNoncurrent', 'LongTermDebt', 'LongTermDebtAndCapitalLeaseObligations', 'ConvertibleLongTermNotesPayable', 'SeniorLongTermNotes', 'SecuredLongTermDebt', 'LongTermLineOfCredit'],
   debt_due: ['Debt due within a year', 'point', 'DebtCurrent', 'LongTermDebtAndCapitalLeaseObligationsCurrent', 'LongTermDebtCurrent', 'ShortTermBorrowings'],
   short_investments: ['Short-term investments', 'point', 'MarketableSecuritiesCurrent', 'ShortTermInvestments', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
   equity: ['Shareholders’ equity', 'point', 'StockholdersEquity', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'],
