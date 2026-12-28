@@ -1,6 +1,6 @@
 # Ottoline
 
-**Ottoline is an AI agent that checks company accounts and tells you, in plain words, what is worth asking about.** She sends out a team of specialist agents, has one of them look for a normal explanation, and gives you a short list: what she found, why it matters, what would normally explain it, and the question to ask. Every figure opens to show where it came from.
+**Ottoline reads every payment and finds what doesn’t fit. She is an AI agent that tells you, in plain words, what is worth asking about.** She sends out a team of specialist agents, has one of them look for a normal explanation, and gives you a short list: what she found, why it matters, what would normally explain it, and the question to ask. Every figure opens to show where it came from.
 
 Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.dev) and uses four Sprites connectors: Anthropic, Box, Exa and Deepgram.
 
