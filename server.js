@@ -8,13 +8,13 @@ import { dropped } from './src/ledger.js';
 import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/card.png': ['card.png', 'image/png'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const squeeze = promisify(gzip);
 /** Answers are packed small, and a page that already holds the same answer is told so. */
 async function send(res, code, body, type = 'application/json') {
-  let out = Buffer.from(type === 'application/json' ? JSON.stringify(body) : body); const { ['accept-encoding']: takes = '', ['if-none-match']: holds } = res.req.headers, font = type.startsWith('font'), tag = `"${createHash('sha1').update(out).digest('base64url')}"`, head = { ...HEADERS, 'content-type': `${type}; charset=utf-8`, 'cache-control': font ? 'max-age=604800' : 'no-cache, private', etag: tag, vary: 'accept-encoding' };
+  let out = Buffer.from(type === 'application/json' ? JSON.stringify(body) : body); const { ['accept-encoding']: takes = '', ['if-none-match']: holds } = res.req.headers, font = /^(?:font|image)/.test(type), tag = `"${createHash('sha1').update(out).digest('base64url')}"`, head = { ...HEADERS, 'content-type': font ? type : `${type}; charset=utf-8`, 'cache-control': font ? 'max-age=604800' : 'no-cache, private', etag: tag, vary: 'accept-encoding' };
   if (code === 200 && holds === tag) { res.writeHead(304, head); return res.end(); }
   if (out.length > 1200 && !font && /gzip/.test(takes)) { out = await squeeze(out); head['content-encoding'] = 'gzip'; } res.writeHead(code, { ...head, 'content-length': out.length }); res.end(out);
 }
@@ -36,8 +36,8 @@ const from = (req) => String(req.headers['fly-client-ip'] ?? '').slice(0, 60) ||
 const door = (owner) => createServer(async (req, res) => {
   try {
     const { pathname, searchParams: q } = new URL(req.url, 'http://x');
-    if (req.method === 'GET') {
-      if (FILES[pathname]) { const [f, type] = FILES[pathname]; return send(res, 200, await readFile(new URL(`./public/${f}`, import.meta.url)), type); }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      if (FILES[pathname]) { const [f, type] = FILES[pathname]; const file = await readFile(new URL(`./public/${f}`, import.meta.url)), host = /^[\w.-]+(?::\d+)?$/.exec(req.headers.host ?? '')?.[0] ?? 'localhost'; return send(res, 200, pathname === '/' ? String(file).replaceAll('SITE/', `${/^(?:localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}/`) : file, type); }
       if (pathname === '/api/studio') return send(res, 200, await studio.view(owner));
       if (pathname === '/api/exam') { let e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); if (!owner) e = studio.open(e);
         const { book, log = [], ...rest } = e, from = Math.max(0, +q.get('from') || 0); if (owner) return send(res, 200, { ...rest, book, log: log.slice(from), logged: log.length });
