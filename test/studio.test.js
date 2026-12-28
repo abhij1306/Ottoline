@@ -8,6 +8,7 @@ import { Bench } from '../src/bench.js';
 import { misfit, Purse } from '../src/claude.js';
 import { CREW, hire } from '../src/crew.js';
 import { Figures } from '../src/figures.js';
+import { proofed } from '../src/proof.js';
 import { compareWording, toPassages } from '../src/passages.js';
 import { readCsv, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
 import { Studio } from '../src/studio.js';
@@ -103,4 +104,10 @@ test('a visitor can ask only what is on show, only inside the day’s limit, and
   await assert.rejects(s.guest('tea-1', 'What did you find?'), /not on show/); s.show(c.cik, true); await assert.rejects(s.guest('tea-1', 'What did you find?'), /allows for today/); s.save({ guests: 0.3 }); assert.equal((await s.view(false)).answers, true);
   const r = await s.guest('tea-1', 'What did you find?'); assert.equal(r.text, 'It was a large credit.'); assert.deepEqual(s.settings().rules, []); assert.ok(!script.seen[0].tools.includes('change_settings') && !script.seen[0].tools.includes('begin_examination')); assert.ok(!JSON.stringify(script.seen).includes('SECRET')); assert.equal(s.company(c.cik).chat.length, 0);
   assert.ok(Object.values(s.read('guests.json').days)[0] > 0); s.save({ guests: 0.1 }); assert.equal((await s.view(false)).answers, false);
+});
+test('the proofreader swaps a wrong reference for the right one, sends the rest back, and gives up honestly', async () => {
+  const book = new Book({}), a = book.add('Q', { label: 'October release', text: 'due to mix' }).id, b = book.add('Q', { label: 'Yearly report', text: 'competitive pricing' }).id, said = `The release named mix [${b}].\n\nThe report named pricing [${b}].`, notes = []; let kept, doubts;
+  const wrong = (...w) => () => [['report_wrong', { wrong: w }]], mind = new Script({ 'The proofreader': [wrong({ line: 1, ref: b, why: 'It is the yearly report.', better: a }), ...[1, 2, 3].map(() => wrong({ line: 2, ref: b, why: 'It is about something else.', better: '' }))] });
+  const tool = proofed({ name: 'x', run: (r) => (kept = r.text) }, (r) => [{ where: 'it', text: r.text, near: [a], put: (t) => { r.text = t; } }], { mind, book, note: (k, t) => notes.push(k), doubt: (d) => { doubts = d; } });
+  await tool.run({ text: said }); assert.equal(kept, said.replace(b, a)); assert.deepEqual(notes, ['proof']); await assert.rejects(tool.run({ text: said }), /sent this back/); await assert.rejects(tool.run({ text: said })); await tool.run({ text: said }); assert.equal(doubts.length, 1);
 });
