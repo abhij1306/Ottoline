@@ -1,6 +1,6 @@
 // Ottoline's filing cabinet: one folder in the owner's Box account. She reads the case files put there and files her reports back.
 // She opens nothing outside that folder.
-import { amount, readCsv, readXlsx } from './sheets.js';
+import { amount, readCsv, readXlsx, textOf } from './sheets.js';
 const HOME = process.env.BOX_FOLDER || 'Under the Varnish';
 const safe = (s) => String(s).replace(/[/\\\u0000-\u001f]/g, ' ').trim().slice(0, 120) || 'Untitled';
 
@@ -32,8 +32,8 @@ export class Box {
     const file = (await this.caseFiles(company)).find((f) => f.id === String(id)); if (!file) throw new Error('That file is not in this company’s case folder.');
     if (file.size > 25e6) throw new Error(`${file.name} is over 25 MB, which is more than I open.`);
     const buf = Buffer.from(await (await this.ask(`/2.0/files/${file.id}/content`)).arrayBuffer()), kind = file.name.split('.').pop().toLowerCase();
-    if (kind === 'xlsx') return { ...file, kind: 'sheets', sheets: readXlsx(buf) }; if (['csv', 'tsv'].includes(kind)) return { ...file, kind: 'sheets', sheets: [{ name: file.name, rows: readCsv(buf.toString('utf8')) }] };
-    if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64') }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', text: buf.toString('utf8') };
+    if (kind === 'xlsx') return { ...file, kind: 'sheets', sheets: readXlsx(buf) }; if (['csv', 'tsv'].includes(kind)) return { ...file, kind: 'sheets', sheets: [{ name: file.name, rows: readCsv(textOf(buf)) }] };
+    if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64') }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', text: textOf(buf) };
     throw new Error(`I can read spreadsheets (.xlsx, .csv), PDFs and text, but not .${kind} files.`);
   }
   async file(company, name, data, type) {

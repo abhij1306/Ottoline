@@ -6,11 +6,12 @@ import { Studio } from './src/studio.js';
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/YoungSerif.woff2': ['YoungSerif.woff2', 'font/woff2'], '/AlbertSans.woff2': ['AlbertSans.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { ...HEADERS, 'content-type': `${type}; charset=utf-8`, 'cache-control': type.startsWith('font') ? 'max-age=604800' : 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
 const bodyOf = async (req) => { let s = ''; for await (const c of req) if ((s += c).length > 100_000) throw new Error('That is too long.'); return JSON.parse(s || '{}'); };
 
 const DO = {
-  look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
+  look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), hangown: ({ name, unit }) => studio.hangOwn(name, unit), drawer: ({ cik }) => studio.drawer(cik), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
   rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), open: ({ cik, open }) => studio.show(cik, open), porter: () => studio.porter(),
 };
 const door = (owner) => createServer(async (req, res) => {
@@ -22,7 +23,7 @@ const door = (owner) => createServer(async (req, res) => {
       if (pathname === '/api/exam') { const e = studio.exam(q.get('id')); if (!owner && (e.status !== 'done' || !studio.company(e.company.cik).open)) return send(res, 404, { error: 'That is not on show.' });
         const { book, log = [], ...rest } = e, from = Math.max(0, +q.get('from') || 0); if (owner) return send(res, 200, { ...rest, book, log: log.slice(from), logged: log.length });
         // Visitors see the examination, but not the owner's rulings, Box files or costs.
-        const { rulings, filed, box_problem, spent, focus, settings, ...open } = rest; return send(res, 200, { ...open, book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => l.who !== 'ledger'), logged: log.length }); }
+        const { rulings, filed, box_problem, spent, focus, settings, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who)) }), logged: log.length }); }
       if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner));
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.company(e.company.cik).open) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
       if (pathname === '/health') return send(res, 200, { ok: true });

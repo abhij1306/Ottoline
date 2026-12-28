@@ -50,12 +50,17 @@ export function amount(v) {
   if (typeof v === 'number') return v; const s = String(v ?? '').trim(); if (!/\d/.test(s) || !/^[-+($€£₹\s\d,.)]+(?:\s?(?:cr|dr))?$/i.test(s)) return null;
   const n = +s.replace(/[^\d.]/g, ''); return Number.isFinite(n) ? (/^\(.*\)$|^-|-$|\bcr$/i.test(s) ? -n : n) : null;
 }
-export const dateOf = (v) => {
-  const s = String(v ?? '').trim(); let m;
-  if ((m = /^(\d{4})-(\d\d?)-(\d\d?)/.exec(s))) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  if ((m = /^(\d\d?)[/.-](\d\d?)[/.-](\d{4})/.exec(s))) { const [a, b] = +m[1] > 12 ? [m[2], m[1]] : [m[1], m[2]]; return `${m[3]}-${a.padStart(2, '0')}-${b.padStart(2, '0')}`; }
+/** Reads a date. Days and months in figures alone look the same, so the caller says which comes first. */
+export const dateOf = (v, dayFirst = false) => {
+  const s = String(v ?? '').trim(), two = (x) => String(x).padStart(2, '0'); let m;
+  if ((m = /^(\d{4})-(\d\d?)-(\d\d?)/.exec(s))) return `${m[1]}-${two(m[2])}-${two(m[3])}`;
+  if ((m = /^(\d\d?)[/.-](\d\d?)[/.-](\d{4}|\d\d)(?!\d)/.exec(s))) { const [d, mo] = dayFirst || +m[1] > 12 ? [m[1], m[2]] : [m[2], m[1]]; return +mo > 12 || +d > 31 ? null : `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${two(mo)}-${two(d)}`; }
   const d = /[a-z]{3}/i.test(s) ? new Date(`${s} UTC`) : NaN; return Number.isNaN(+d) ? null : d.toISOString().slice(0, 10);
 };
+/** True if the day comes first in a column of dates, false if the month does, null if the column can't tell us. */
+export const dayComesFirst = (list) => { for (const v of list) { const m = /^\s*(\d\d?)[/.-](\d\d?)[/.-]\d\d/.exec(String(v)); if (m && +m[1] > 12) return true; if (m && +m[2] > 12) return false; } return null; };
+/** Text saved by older spreadsheet programs is not UTF-8. */
+export const textOf = (buf) => { const s = buf.toString('utf8'); return s.includes('\ufffd') ? new TextDecoder('windows-1252').decode(buf) : s; };
 
 export function zip(files) {
   const parts = [], index = []; let at = 0;

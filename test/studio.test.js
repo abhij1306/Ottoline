@@ -9,7 +9,7 @@ import { Figures } from '../src/figures.js';
 import { compareWording, toPassages } from '../src/passages.js';
 import { readCsv, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
 import { Studio } from '../src/studio.js';
-import { testLedger, testQuarters } from '../src/tests.js';
+import { guessColumns, testLedger, testQuarters } from '../src/tests.js';
 import { company, facts, page, Script, sec } from './helpers.js';
 
 const figs = new Figures(facts, company), ends = figs.quarters(5);
@@ -43,7 +43,7 @@ test('spreadsheets open, and a report is a real Word file', () => {
 });
 test('the ledger tests find a doubled invoice and payments under the limit', () => {
   const rows = [['Date', 'Supplier', 'Invoice', 'Amount'], ...Array.from({ length: 30 }, (_, i) => [`2026-0${1 + (i % 6)}-${10 + (i % 5)}`, `S${i}`, `${i}`, 100 + i * 37]), ['2026-03-04', 'Acme', '77', 812.4], ['2026-03-05', 'Acme', '77', 812.4], ...[9900, 9850, 9950, 9800].map((a, i) => ['2026-04-07', `T${i}`, `9${i}`, a])];
-  const b = new Book(), t = testLedger({ name: 'S', rows }, { amount: 'Amount', date: 'Date', who: 'Supplier', reference: 'Invoice' }, b, { file: { id: '5', name: 'pay.csv' }, limit: 10000 }), of = (n) => t.tests.find((x) => x.test === n); assert.equal(of('Entered twice').count, 2); assert.equal(of('Just under the limit').result, 'stands out'); assert.equal(of('First digits').result, 'could not run'); assert.equal(b.entries[of('Entered twice').figures[0]].cell, 'S!D32'); assert.throws(() => testLedger({ name: 'S', rows }, { amount: 'Total' }, b, { file: { id: '5' } }), /no column/);
+  const b = new Book(), t = testLedger([{ file: { id: '5', name: 'pay.csv' }, sheet: { name: 'S', rows } }], { amount: 'Amount', date: 'Date', who: 'Supplier', reference: 'Invoice' }, b, { limit: 10000 }), of = (n) => t.tests.find((x) => x.test === n); assert.equal(of('Entered twice').count, 2); assert.equal(of('Just under the limit').result, 'stands out'); assert.equal(of('First digits').result, 'could not run'); assert.equal(b.entries[of('Entered twice').figures[0]].cell, 'S!D32'); assert.throws(() => testLedger([{ file: { id: '5', name: 'pay.csv' }, sheet: { name: 'S', rows } }], { amount: 'Total' }, b), /no column/);
 });
 test('what a model sends is checked before a tool runs', () => { const s = { type: 'object', required: ['a'], properties: { a: { type: 'array', items: { type: 'integer' } } } }; assert.equal(misfit(s, { a: [1] }), undefined); assert.match(misfit(s, {}), /missing a/); assert.match(misfit(s, { a: ['x'] }), /integer/); });
 
@@ -64,4 +64,11 @@ test('talking can change the settings, and an answer with an unsupported number 
 });
 test('settings are cleaned, and the contact address never comes back', async () => {
   const s = new Studio({ root: mkdtempSync(join(tmpdir(), 'ott-')), sec }); s.save({ materiality: 900, contact: 'someone@example.com', own: [{ name: 'Export clerk', brief: 'Look at export rules.', toolsets: ['filings', 'nonsense'] }] }); assert.equal(s.settings().materiality, 20); assert.throws(() => s.save({ contact: 'nope' })); const v = await s.view(true); assert.equal(v.settings.contact, true); assert.ok(!JSON.stringify(v).includes('example.com')); assert.ok(Object.values(v.crew).some((m) => m.name === 'Export clerk')); assert.throws(() => s.exam('../settings'));
+});
+
+test('a ledger over two files: dates the British way, the total row, and repeats between files', () => {
+  const head = ['Date', 'Supplier', 'Ref', 'Amount'], jul = [head, ['03/07/26', 'ACME', 'A1', '1,200.00'], ['21/07/26', 'BOLT', 'B1', '300'], ['30/07/26', 'CORK', 'C1', '500'], ['31/07/26', 'DELF', 'D1', '-100'], ['', '', '', '1,950']], aug = [head, ['04/08/26', 'ACME', 'A1', '1200'], ['05/08/26', 'BOLT', 'B2', '300'], ['06/08/26', 'EWER', 'E1', '40']];
+  assert.deepEqual(guessColumns({ rows: jul }), { amount: 'Amount', date: 'Date', who: 'Supplier', reference: 'Ref' });
+  const b = new Book(), t = testLedger([{ file: { id: '1', name: 'jul.csv' }, sheet: { name: 'jul', rows: jul } }, { file: { id: '2', name: 'aug.csv' }, sheet: { name: 'aug', rows: aug } }], guessColumns({ rows: jul }), b), of = (n) => t.tests.find((x) => x.test === n);
+  assert.equal(t.rows, 7); assert.equal(t.dates, 'day first'); assert.equal(t.entries[4].date, '2026-08-04'); assert.equal(of('Entered twice').count, 2); assert.match(of('Entered twice').detail, /1 of them across two files. The repeats come to 1200/); assert.match(of('The total adds up').detail, /difference of 50\b/);
 });
