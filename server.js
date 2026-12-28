@@ -7,7 +7,7 @@ import { gzip } from 'node:zlib';
 import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/sweep.js': ['sweep.js', 'text/javascript'], '/case.js': ['case.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/card.png': ['card.png', 'image/png'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/sweep.js': ['sweep.js', 'text/javascript'], '/case.js': ['case.js', 'text/javascript'], '/plain.js': ['plain.js', 'text/javascript'], '/learned.js': ['learned.js', 'text/javascript'], '/memory.js': ['memory.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/card.png': ['card.png', 'image/png'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const squeeze = promisify(gzip);
@@ -20,7 +20,7 @@ async function send(res, code, body, type = 'application/json') {
 const bodyOf = async (req) => { let s = ''; for await (const c of req) if ((s += c).length > 100_000) throw new Error('That is too long.'); return JSON.parse(s || '{}'); };
 
 const DO = {
-  look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), hangown: ({ name, unit }) => studio.hangOwn(name, unit), drawer: ({ cik }) => studio.drawer(cik), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
+  look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), hangown: ({ name, unit }) => studio.hangOwn(name, unit), drawer: ({ cik }) => studio.drawer(cik), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), learn: ({ ideas }) => studio.learn(ideas === true), unlearn: () => studio.unlearn(), talk: ({ cik, words }) => studio.talk(cik, words),
   rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), listen: ({ cik, words, url, file }) => studio.hear(cik, { words, url, file }), explain: ({ id }) => studio.explain(id), open: ({ cik, open }) => studio.show(cik, open), porter: ({ daily }) => studio.porter(daily === true), schedule: (v) => studio.schedule(v),
 };
 let drops = { hour: 0, n: 0 };
@@ -44,6 +44,9 @@ const door = (owner) => createServer(async (req, res) => {
         const { rulings, filed, box_problem, spent, focus, settings, notes, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log: log.filter((l) => l.kind !== 'hears') } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who) && l.kind !== 'hears') }), logged: log.length }); }
       if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner, from(req)));
       if (pathname === '/api/beside') return send(res, 200, await studio.beside(q.get('cik'), q.get('rival') ?? '', owner, from(req)));
+      if (pathname === '/api/plain') return send(res, 200, await studio.plain(q.get('cik'), q.get('ask'), owner, from(req)));
+      if (pathname === '/api/since') return send(res, 200, await studio.since((q.get('of') ?? '').slice(0, 200).split(',')));
+      if (pathname === '/api/learned') return send(res, 200, studio.learned(owner));
       if (pathname === '/api/said') return send(res, 200, studio.said(q.get('cik'), q.get('about') ?? '', owner));
       if (pathname === '/api/rivals') return send(res, 200, await studio.rivals(q.get('cik')));
       if (pathname === '/api/find') return send(res, 200, (await studio.sec.lookUp((q.get('words') ?? '').slice(0, 60))).slice(0, 6));

@@ -2,12 +2,14 @@
 // A check that stands out names its two sides, so it can be shown as a finding: the figures that do not fit, why it
 // matters, the ordinary reason, and what to ask. How often each check stands out among other companies is in usual.json.
 import { readFileSync } from 'node:fs';
-import { MEASURES, monthOf } from './figures.js';
+import { MEASURES, MORE, monthOf } from './figures.js';
+import { method as using, runOwn } from './method.js';
 export const USUAL = (() => { try { return JSON.parse(readFileSync(new URL('./usual.json', import.meta.url))); } catch { return { tests: {} }; } })();
 
 const MARK = { USD: '$', GBP: '£', EUR: '€' }, fixed = (x, d) => x.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: d });
 /** 4 Mar 2026 */
-export const dated = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const DAYS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }), LONG = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+export const dated = (d) => DAYS.format(new Date(d));
 const middle = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length >> 1; return s.length % 2 ? s[n] : (s[n - 1] + s[n]) / 2; };
 /** An amount as a person would say it. */
 export const spoken = (v, unit) => {
@@ -15,14 +17,16 @@ export const spoken = (v, unit) => {
   const m = MARK[unit] ?? '', t = a >= 1e9 ? `${fixed(a / 1e9, a < 1e10 ? 2 : 1)} billion` : a >= 1e6 ? `${fixed(a / 1e6, a < 1e7 ? 1 : 0)} million` : fixed(a, 0); return `${s}${m}${t}`;
 };
 // Banks, insurers and property trusts report cash, stock and debt by other rules, so some checks would only mislead.
-const LENDER = /bank|insur|savings|credit|financ|brokers|dealers|real estate|trusts?\b|title guarantee|surety|loan|blank check/i;
+export const LENDER = /bank|insur|savings|credit|financ|brokers|real estate|trusts?\b|title guarantee|surety|loan|blank check/i;
 
-export function testQuarters(figs, book, { quarters = 9, trade = '', filings = [], today = new Date().toISOString().slice(0, 10) } = {}) {
+export function testQuarters(figs, book, { quarters = 9, trade = '', filings = [], today = new Date().toISOString().slice(0, 10), said, method = using.now, only } = {}) {
   const ends = figs.quarters(quarters), out = [], last = ends.length - 1, m = {}, ids = {}, unit = {}, lender = LENDER.test(trade), whole = {}; let partial = false;
   for (const key of Object.keys(MEASURES)) {
     const l = figs.measure(key, ends); m[key] = l?.values.map((v) => v?.value ?? null) ?? ends.map(() => null); unit[key] = l?.values.find(Boolean)?.unit;
     ids[key] = l?.values.map((v) => v && book.filed(figs.name, `${l.label}, ${v.months ? 'quarter to ' : 'at end of '}${monthOf(v.end)}`, v, { cik: figs.cik, tag: l.tag }).id) ?? [];
   }
+  // Lines that only her own checks read are looked up when one asks for them.
+  const extra = {}, line = (k, i) => { if (ids[k]) return ids[k][i]; extra[k] ??= figs.measure(k, ends)?.values ?? []; const v = extra[k][i]; return v ? book.filed(figs.name, `${(MORE[k] ?? MEASURES[k])[0]}, ${v.months ? 'quarter to ' : 'at end of '}${monthOf(v.end)}`, v, { cik: figs.cik, tag: k }).id : null; }, own = () => runOwn(method.checks, { at: line, book, ends, last, cur: unit.total_assets ?? unit.sales ?? 'USD', spoken, lender, usual: USUAL.tests }); if (only) return own();
   const cur = unit.total_assets ?? unit.sales ?? 'USD', name = (k) => MEASURES[k][0], q = (i) => monthOf(ends[i]), at = (k, i) => ids[k][i], val = (id) => book.get(id).value, S = (label, exp, u) => book.sum(label, exp, u).id;
   const has = (k, ...is) => is.every((i) => i >= 0 && m[k][i] !== null && m[k][i] !== undefined), pct = (x) => spoken(val(x), '%'), cash = (x) => spoken(val(x), cur);
   /** Four quarters added together, ending `back` quarters ago. */
@@ -34,7 +38,7 @@ export function testQuarters(figs, book, { quarters = 9, trade = '', filings = [
     const put = (r) => out.push({ test, asks, ...r, ...(USUAL.tests[test]?.ran >= 30 ? { usual: USUAL.tests[test] } : {}) });
     if (lender && !banks) return put({ result: 'could not run', why: 'This check does not suit banks, insurers and property companies.' });
     const lacking = needs.filter((k) => m[k].slice(-2).some((v) => v === null)); if (lacking.length) return put({ result: 'could not run', why: `No recent figure for ${lacking.map((k) => name(k).toLowerCase()).join(', ')}.` });
-    const r = run(); if (r.cannot) return put({ result: 'could not run', why: r.cannot });
+    let r; try { r = run(); } catch (e) { if (!/no finite answer/.test(e.message)) throw e; r = { cannot: 'One of the figures it needs is zero.' }; } if (r.cannot) return put({ result: 'could not run', why: r.cannot });
     put({ result: r.odd ? 'stands out' : 'holds', detail: r.detail, ...(r.notice ? { notice: r.notice } : {}), figures: r.figures?.filter(Boolean), ...(r.odd && r.sides ? { sides: { ...r.sides, pairs: r.sides.pairs.map(([left, left_is, right, right_is]) => ({ left, left_is, right, right_is })) } } : {}) });
   };
   // Where the cost line leaves out part of the cost, sales less gross profit is the whole of it.
@@ -161,7 +165,7 @@ export function testQuarters(figs, book, { quarters = 9, trade = '', filings = [
   }, { banks: true });
 
   // What the list of filings says by itself: an auditor who left, accounts withdrawn, a report that came late.
-  const since = `${+today.slice(0, 4) - 2}${today.slice(4)}`, recent = filings.filter((f) => f.filed >= since), day = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const since = `${+today.slice(0, 4) - 2}${today.slice(4)}`, recent = filings.filter((f) => f.filed >= since), day = (d) => LONG.format(new Date(d));
   const paper = (f, label, text) => book.add('Q', { key: `filing|${f.id}|${label}`, label: `${label}, ${f.form} filed ${f.filed}`, text, note: true, how: 'from the SEC’s list of filings', url: f.url }).id;
   const before = (f) => { const r = report(f); return r ? `Form ${r.form}, the accounts to ${monthOf(r.period || r.filed)}` : ''; };
   const flag = (test, asks, pick, sound, tell) => { if (!filings.length) return; check(test, asks, [], () => { const f = recent.find(pick); if (!f) return { odd: false, detail: sound }; const [left, sides] = tell(f), right = paper(f, sides.right, sides.quote), a = left ? paper(left, sides.left, sides.before) : null; return { odd: true, notice: f.id, detail: `${sides.right}: ${day(f.filed)}.`, figures: [a, right], sides: { ...sides, pairs: a ? [[a, day(left.filed), right, day(f.filed)]] : [] } }; }, { banks: true }); };
@@ -169,8 +173,16 @@ export function testQuarters(figs, book, { quarters = 9, trade = '', filings = [
   flag('Accounts withdrawn', 'Did the company say that its past accounts should not be relied on?', (f) => /4\.02/.test(f.items ?? ''), 'No such notice in the last two years.', (f) => [report(f), { first: 'It published its accounts', second: 'then said not to rely on them', left: 'The last report before it', right: 'Notice to investors', before: before(f), quote: `Form ${f.form}, item 4.02: past accounts should not be relied on`, what: `On ${day(f.filed)} the company told investors not to rely on some of its past accounts.`, matters: 'It means that figures people used to value the company were wrong enough to be withdrawn.', innocent: 'Some withdrawals concern one technical line and leave cash and sales as they were. The notice says which periods and why.', question: `Which figures did the notice of ${day(f.filed)} concern, what did they change to, and what was done so that it does not happen again?` }]);
   flag('A new auditor', 'Did the company change its auditor?', (f) => /4\.01/.test(f.items ?? ''), 'No change of auditor in the last two years.', (f) => [report(f), { first: 'One auditor checked these accounts', second: 'and then the auditor changed', left: 'The last report before it', right: 'Notice of a new auditor', before: before(f), quote: `Form ${f.form}, item 4.01: a change of auditor`, what: `The company told the SEC about a change of auditor on ${day(f.filed)}.`, matters: 'An auditor who leaves early sometimes disagreed with the company. The notice has to say so if they did.', innocent: 'Companies also change auditors to save money or by rule after some years, without any disagreement.', question: `Did the auditor who left in ${monthOf(f.filed)} resign or was it dismissed, and was there any disagreement?` }]);
   flag('A late report', 'Did the company miss a deadline for its accounts?', (f) => /^NT 10/.test(f.form), 'Every report of the last two years came on time.', (f) => [report(f), { first: 'A report was due', second: 'and the company said it would be late', left: 'The report before it', right: 'Notice of a late report', before: before(f), quote: `Form ${f.form}, a notice that a report will be late`, what: `On ${day(f.filed)} the company said that a report would not be ready in time.`, matters: 'Late accounts often mean that something in them is still being checked.', innocent: 'A merger, a new system or a new auditor can cost a few days, and the report then comes with no surprises.', question: `What held up the report due around ${day(f.filed)}, and did any figure change because of it?` }]);
-  return out;
+  // What the newest report says in the company's own words.
+  if (said?.report) {
+    const quote = (x) => book.add('Q', { key: `${said.report.id}|${x.n}|${x.s}`, label: `${figs.name}, ${said.report.form} filed ${said.report.filed}`, text: x.s, end: said.report.period, how: x.n ? `passage ${x.n}` : 'from the report', filing: said.report.id, form: said.report.form, filed: said.report.filed, url: `${said.report.url ?? ''}#:~:text=${encodeURIComponent(x.s.split(' ').slice(0, 8).join(' ')).replace(/-/g, '%2D')}` }).id, sold1 = year('sales') ?? at('total_assets', last), word = year('sales') ? 'Sales over four quarters' : 'Everything it owns';
+    check('Its own checks', 'Does the company say that its own checks on its accounts work?', [], () => { if (!said.weak) return { odd: false, detail: 'Its newest report does not name a serious gap in its own checks.' }; const w = quote(said.weak); return { odd: true, detail: 'Its newest report says that its own checks on its accounts were not good enough.', figures: [w], sides: { first: 'It asks you to rely on these figures', second: 'and says its own checks fell short', left: 'What the accounts show', right: `Its report of ${dated(said.report.filed)}`, pairs: sold1 ? [[sold1, word, w, 'In its own words']] : [], what: 'Every company has to say whether its own checks on its accounts work. This one says that they did not.', matters: 'A mistake can get through and stay in the accounts until someone else finds it.', innocent: 'Small companies often have too few people to check each other’s work, and many say so for years without a wrong figure.', question: `Which figures did the gap in the checks touch, what is being done about it, and when will it be closed?` } }; }, { banks: true });
+    check('Doubt about going on', 'Does the company say that it may not be able to go on?', [], () => { if (!said.doubt) return { odd: false, detail: 'Its newest report does not say that its future is in doubt.' }; const w = quote(said.doubt), c = at('cash', last); return { odd: true, detail: 'Its newest report says that there is substantial doubt about whether it can go on.', figures: [w], sides: { first: c ? `It has ${cash(c)} of cash` : 'It goes on doing business', second: 'and says it may not be able to go on', left: `End of ${q(last)}`, right: `Its report of ${dated(said.report.filed)}`, pairs: c ? [[c, 'Cash', w, 'In its own words']] : [], what: 'Accounts are written as if a company will go on. When that is in doubt, it has to say so.', matters: 'If it has to stop, what it owns may fetch much less than the accounts say.', innocent: 'Young companies that live on new money say this each year, and many of them do find it.', question: 'How many months does the cash last, and which new money is already agreed?' } }; }, { banks: true });
+  }
+  // Two checks that point at the same figure tell one story, so the later one is left out of what is shown.
+  const shown = new Set(out.filter((t) => t.sides).flatMap((t) => t.sides.pairs.map((p) => p.right)));
+  return [...out, ...own().map((t) => (t.sides && t.sides.pairs.some((p) => shown.has(p.right)) ? { ...t, same: true } : t))].map((t) => ({ ...t, weight: method.weights?.[t.test] ?? 0, ...(method.counts?.[t.test] && { told: method.counts[t.test] }) }));
 }
-/** Most unusual first: a check that seldom stands out elsewhere says more than one that often does. */
-export const rarest = (tests) => tests.filter((t) => t.result === 'stands out').sort((a, b) => share(a) - share(b));
+/** Strongest first: what most often came before trouble in the cases she learned from, then what is rarest elsewhere. */
+export const rarest = (tests) => tests.filter((t) => t.result === 'stands out' && !t.same).sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || share(a) - share(b));
 const share = (t) => (t.usual ? t.usual.odd / t.usual.ran : 0.5);

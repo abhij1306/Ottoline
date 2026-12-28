@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Box } from './box.js';
 import { Mind, Purse } from './claude.js';
 import { Clock, cron } from './clock.js';
@@ -15,10 +16,15 @@ import { crewOf, Examination, READERS } from './ottoline.js';
 import { Bench } from './bench.js';
 import { beside, rivalsOf } from './beside.js';
 import { Case } from './case.js';
+import { everyday } from './everyday.js';
+import { Figures } from './figures.js';
 import { Pockets } from './pocket.js';
 import { caseFiles, reportFiles } from './report.js';
 import { plainWords } from './plain.js';
 import { Sec } from './sec.js';
+import { method, START } from './method.js';
+import { propose } from './propose.js';
+import { Till } from './ottoline.js';
 
 const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, guests: 0, listen: 3, box: true, porter: { on: false, begins: false, at: '09:00', zone: 'UTC' } };
 export const RULINGS = ['Explained', 'Ask them', 'Keep watching', 'Not important'];
@@ -30,10 +36,14 @@ const cut = (v, n) => String(v ?? '').trim().slice(0, n), num = (v, lo, hi, d) =
 /** A Sprite sleeps after 30 quiet seconds, even in the middle of a job. This holds it awake and lets go at the end. */
 const awake = (...a) => execFile('sprite-env', ['keep-awake', ...a], () => {});
 
+/** The newest quarterly or yearly report on the SEC's list. */
+const newest = (c) => { const f = c.filings.find((x) => /^10-[KQ]$/.test(x.form)); return f && { id: f.id, form: f.form, filed: f.filed, period: f.period, url: f.url }; };
+
 export class Studio {
   constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box, ear, clock = new Clock() } = {}) {
     Object.assign(this, { root, connect, clock, fixed: { mind, box, ear }, job: null, hears: !!ear, pockets: new Pockets(), running: new Map(), lately: new Map(), held: 0 }); if (!mind && !ear) this.ears().catch(() => {}); for (const d of ['companies', 'exams', 'cases']) mkdirSync(join(root, d), { recursive: true });
     this.purse = new Purse(join(root, 'spent.json'), () => this.settings().allowance, () => this.settings().daily); this.sec = sec ?? new Sec({ dir: join(root, 'cache'), contact: () => this.read('contact.json')?.email });
+    const own = this.read('method.json'); method.now = own && own.version >= START.version ? own : START;
     // A restart in the middle of a job leaves it half done. Say so instead of showing it as still running.
     for (const e of this.exams()) if (e.status === 'working') this.write(`exams/${e.id}.json`, { ...this.read(`exams/${e.id}.json`), status: 'stopped', problem: 'The studio restarted before this was finished.' });
   }
@@ -79,8 +89,17 @@ export class Studio {
     if (!owner) this.count(from);
     const c = await this.sec.company(hit.cik), x = new Examination({ sec: this.sec, calls: this.calls(hit.cik), settings: { ...this.settings(), quarters: 6 }, state: { company: { cik: c.cik, name: c.name, ticker: c.ticker } } }); const dull = `${c.name} files no recent quarterly figures that I can read. Funds and most foreign companies don’t. Try a US company, such as NVDA or BA.`;
     try { await x.easel(); } catch (e) { throw / 404 /.test(e.message) ? new Error(dull) : e; } if (x.state.easel.lines.length < 6) throw new Error(dull);
-    this.quick.set(hit.cik, { at: Date.now(), x: x.state }); if (this.quick.size > 40) this.quick.delete(this.quick.keys().next().value); return owner ? x.state : this.open(x.state);
+    x.state.newest = newest(c); this.quick.set(hit.cik, { at: Date.now(), x: x.state }); if (this.quick.size > 40) this.quick.delete(this.quick.keys().next().value); return owner ? x.state : this.open(x.state);
   }
+  /** An everyday question about a company, answered by code from its filed figures. The same answer holds until a new report comes. */
+  async plain(cik, what, owner, from) {
+    if (!/^\d{10}$/.test(cik ?? '') || !['health', 'profit', 'changed'].includes(what)) throw new Error('Ask me that about a company listed in the US.');
+    const c = await this.sec.company(cik), k = `${cik}|${what}|${newest(c)?.id}`; this.answers ??= new Map(); if (this.answers.has(k)) return this.answers.get(k); if (!owner && !this.quick?.has(cik)) this.count(from);
+    const { book, ...r } = await everyday(what, { figs: new Figures(await this.sec.facts(cik), c), company: c, read: what === 'health' ? async () => { const f = newest(c); return f && this.sec.text(cik, f.id); } : null }); if (r.cannot) return { cannot: r.cannot };
+    const ids = [...JSON.stringify(r).matchAll(/\b[FSQ]\d+\b/g)].map((m) => m[0]), got = { ...r, name: c.name, book: Studio.proof(book.entries, ids.join(' ')) }; this.answers.set(k, got); if (this.answers.size > 200) this.answers.delete(this.answers.keys().next().value); return got;
+  }
+  /** Which companies have filed a report since a visitor last looked. The visitor's own browser remembers what they saw; nothing about them is kept here. */
+  async since(ciks) { return Promise.all(ciks.filter((x) => /^\d{10}$/.test(x)).slice(0, 8).map(async (cik) => { try { const c = await this.sec.company(cik); return { cik, name: c.name, ticker: c.ticker, newest: newest(c) }; } catch { return { cik }; } })); }
   /** One visitor's share of the day, so that a script can't use up what is meant for everyone. The address is scrambled, held in memory and forgotten at midnight. Without an address only the limits for all visitors count. */
   share(from, what, most, words, add = 1) {
     if (!from) return; const day = new Date().toISOString().slice(0, 10); if (this.shares?.day !== day) this.shares = { day, salt: randomUUID(), of: new Map() };
@@ -203,6 +222,24 @@ export class Studio {
     } catch (err) { console.error('visitor', err.code ?? '', p ? 'about their own files' : err.message); throw new Error(err.code === 'money' ? 'That question needs more work than a visitor’s question may cost. Try a narrower one.' : 'I could not answer that one with evidence. Try asking it another way.'); }
     finally { this.guestsIn--; this.held -= GUEST; const { day, g } = this.guestsLeft(), usd = x?.till.usd ?? 0; this.share(from, 'cents', Infinity, '', usd * 100); this.write('guests.json', { days: { ...g.days, [day]: (g.days[day] ?? 0) + usd } }); this.rest(); }
   }
+  /** One round of learning, when the owner asks for it. The marking runs beside the studio, so that nobody waits for it. With `ideas`, Claude reads what she missed and proposes checks, which costs up to 60 cents. */
+  learn(ideas = false) {
+    if (this.learning?.on) throw new Error('I am learning already. It takes about a minute.'); const run = (...a) => new Promise((ok, no) => execFile(process.execPath, [fileURLToPath(new URL('../scripts/learn.js', import.meta.url)), ...a], { timeout: 300_000, maxBuffer: 4e6 }, (e) => (e ? no(e) : ok()))), at = (f) => join(this.root, f), was = method.now; this.learning = { on: true, doing: 'I am marking myself on cases with a known ending.' }; awake('--for', '10m');
+    this.learning.done = (async () => {
+      this.write('learn-from.json', was); let more = [];
+      if (ideas) { await run('--from', at('learn-from.json'), '--misses', at('learn-misses.txt')); this.learning.doing = 'I am looking for what the cases I missed have in common.'; const t = await this.tools(); more = await propose({ mind: t.mind, till: new Till(0.6), misses: readFileSync(at('learn-misses.txt'), 'utf8'), method: was }); }
+      this.write('learn-ideas.json', more); this.learning.doing = 'I am trying each idea on cases I have not seen.'; await run('--from', at('learn-from.json'), '--ideas', at('learn-ideas.json'), '--keep', at('learn-new.json'));
+      if (method.now !== was) throw new Error('My method changed while I was learning, so I left it as it is.'); const next = this.read('learn-new.json'), told = next.rounds.at(-1);
+      // A round that kept nothing is written down too, and changes nothing else.
+      method.now = told.kept || told.first ? next : { ...was, rounds: next.rounds }; this.write('method.json', method.now); this.renew(); this.learning = null;
+    })().catch((e) => { console.error('learning', e.message.slice(0, 300)); this.learning = { on: false, problem: e.code === 'money' ? e.message : 'That round did not finish, so nothing changed.' }; }).finally(() => { for (const f of ['learn-from.json', 'learn-ideas.json', 'learn-new.json', 'learn-misses.txt']) rmSync(at(f), { force: true }); this.rest(); }); return this.learned(true);
+  }
+  /** Takes the last change back. The record keeps the round and says that it was undone. */
+  unlearn() { const m = method.now, last = m.last; if (!last) throw new Error('There is nothing to take back.'); method.now = { ...last, rounds: (m.rounds ?? []).map((r, i, all) => (i === all.findLastIndex((x) => !x.undone && (x.kept || x.first)) ? { ...r, undone: new Date().toISOString() } : r)) }; this.write('method.json', { ...method.now, version: Math.max(method.now.version, START.version) }); method.now = this.read('method.json'); this.renew(); return this.learned(true); }
+  /** Answers that were worked out with the old method are worked out again. */
+  renew() { this.quick?.clear(); this.answers?.clear(); }
+  /** What she has learned, as anyone may read it. */
+  learned(owner) { const m = method.now; return { version: m.version, checks: m.checks.map(({ name, asks, by }) => ({ name, asks, by })), rounds: [...(m.rounds ?? [])].reverse(), told: Object.entries(m.counts ?? {}).filter(([, c]) => c.bad[1] >= 20).map(([name, c]) => ({ name, ...c, weight: m.weights[name] ?? 0 })).sort((a, b) => b.weight - a.weight), ...(owner && { undo: !!m.last, now: this.learning ?? null }) }; }
   stop() { if (this.job) this.job.stop = true; }
 
   save(v) {

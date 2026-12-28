@@ -45,11 +45,32 @@ The earnings-call listener needs the Deepgram connector, and Exa to find recordi
 
 ## Quick checks, without AI
 
-Type any US company and about a second later you see what stands out, in the same two-sided form. This is code only. Twenty checks read the filed quarters and the list of filings: profit that did not arrive as cash, unpaid customer bills growing faster than sales, debt due sooner than cash allows, figures changed in a later filing, a change of auditor, a late report and more.
+Type any US company and about a second later you see what stands out, in the same two-sided form. This is code only. Two dozen checks read the filed quarters and the list of filings: profit that did not arrive as cash, unpaid customer bills growing faster than sales, debt due sooner than cash allows, figures changed in a later filing, a change of auditor, a late report and more.
 
 Each check says how unusual it is. `scripts/survey.js` runs all of them on a sample of 150 US companies of every size and counts how often each one stands out (`src/usual.json`). That count is shown beside every finding, orders the list, and is how the limits were set: a check that goes off everywhere says nothing. The survey also exposed two ways that filed data misleads, and both are handled. Some companies label a whole year's figure as one quarter, and some file two sales lines of which one leaves out part of the business.
 
 Ottoline starts a full examination from these results, so her agents spend their time on why.
+
+The checks then get a weight for how much each has told her so far, which is the next part.
+
+## She learns from her own results
+
+Ask **"What have you learned?"** and she shows the record. Every line in it comes from a round that ran.
+
+- **Cases with a known ending.** `known/cases.json.gz` holds 1,173 real companies as they stood on one day, seen only through what they had filed by then. 283 of them later told investors not to rely on those accounts. The other 890 did not. Many are small and little known.
+- **Her test.** She gets a pair of about the same size and says which one later withdrew its accounts. A coin is right 50 times in 100. With every check counting the same she was right 65 times, and after her first round 72 times.
+- **A round.** She thinks of new checks, or Claude does after reading the cases she missed, without names or years. Each is one sum over filed figures with a limit. It is set on one half of the cases and kept only if it also helps on companies that played no part in setting it. In the first round she tried 31 and kept 2. The rest are listed with the reason.
+- **An honest mark.** A quarter of the cases takes no part in any choice. `node scripts/learn.js --final` opens it.
+- **Undo.** The method is data, not code (`src/method.json`). The version before is kept inside the new one, and one press brings it back.
+- **What she can't change.** Spending limits, rules of conduct, access, privacy and her own tests are out of her reach. What one visitor tells her changes nothing for anyone else. She learns only when the owner asks.
+
+Payment lists have their own test, `src/lists.js`. It builds lists with planted problems next to harmless look-alikes, such as a monthly rent or a deposit with an equal last part. She found 1,192 of 1,200 planted problems in lists made after the checks were settled, and none of 1,600 look-alikes fooled her.
+
+## Everyday questions, and a memory
+
+"Is Etsy healthy?", "Where does the profit come from?" and "What changed in a year?" are answered in about a second, without AI. She says whether it makes money, whether cash comes in, whether it can pay what is due, and what its own report admits. Every figure opens to its source. She gives general information and never says whether to buy.
+
+She remembers a returning visitor: the companies they looked at, what they asked, and the questions they chose to keep open. When a new report has come out, she says what moved. All of this stays in the visitor's own browser. **Memory** shows it, and one press erases it. Files are not remembered. What she found in one is kept only if the visitor presses **Remember what I found**.
 
 ## Your own papers
 

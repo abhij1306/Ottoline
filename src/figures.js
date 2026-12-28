@@ -40,6 +40,21 @@ export const MEASURES = {
   purchase_commitments: ['Promised to suppliers', 'point', 'PurchaseObligation', 'UnrecordedUnconditionalPurchaseObligationBalanceSheetAmount'],
 };
 
+/** Lines that the checks read and the table leaves out. */
+export const MORE = {
+  allowance: ['Set aside for customers who may not pay', 'point', 'AllowanceForDoubtfulAccountsReceivableCurrent', 'AllowanceForDoubtfulAccountsReceivable', 'AccountsReceivableAllowanceForCreditLossCurrent'],
+  other_assets: ['Other assets', 'point', 'OtherAssetsNoncurrent'],
+  prepaid: ['Paid in advance and other', 'point', 'PrepaidExpenseAndOtherAssetsCurrent', 'PrepaidExpenseCurrent'],
+  intangibles: ['Rights and brands', 'point', 'IntangibleAssetsNetExcludingGoodwill', 'FiniteLivedIntangibleAssetsNet'],
+  current_assets: ['Assets due within a year', 'point', 'AssetsCurrent'],
+  current_debts: ['Owed within a year', 'point', 'LiabilitiesCurrent'],
+  liabilities: ['Everything owed', 'point', 'Liabilities'],
+  interest: ['Interest paid on debt', 'flow', 'InterestExpense', 'InterestExpenseDebt', 'InterestExpenseNonoperating'],
+  impairment: ['Value written off', 'flow', 'GoodwillImpairmentLoss', 'AssetImpairmentCharges', 'GoodwillAndIntangibleAssetImpairment'],
+  bought: ['Paid for other businesses', 'flow', 'PaymentsToAcquireBusinessesNetOfCashAcquired'],
+};
+const LINES = { ...MEASURES, ...MORE };
+
 const PERIODIC = /^(10-[KQ]|20-F|40-F|6-K)/;
 const latest = (rows) => rows.reduce((a, b) => (b.filed >= a.filed ? b : a));
 
@@ -94,7 +109,7 @@ export class Figures {
 
   /** A named line, taking the first tag that covers most of the quarters asked for. */
   measure(key, ends, view) {
-    const [label, , ...tags] = MEASURES[key] ?? []; if (!label) throw new Error(`There is no measure called ${key}. Choose from: ${Object.keys(MEASURES).join(', ')}`);
+    const [label, , ...tags] = LINES[key] ?? []; if (!label) throw new Error(`There is no measure called ${key}. Choose from: ${Object.keys(MEASURES).join(', ')}`);
     let best = key === 'sales' ? this.wholeSales(tags, ends, view) : null; if (best) return best;
     for (const tag of tags) { const values = this.line(tag, ends, view), n = values?.filter(Boolean).length ?? 0; if (n > (best?.n ?? 0)) best = { key, label, tag, values, n }; if (n === ends.length) break; }
     if (!best && key === 'gross_profit') {
@@ -136,4 +151,5 @@ export class Figures {
     return out;
   }
 }
-export const monthOf = (end) => new Date(end).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const MONTHS = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+export const monthOf = (end) => MONTHS.format(new Date(end));

@@ -10,6 +10,7 @@ import { ACCUSES, checkText, CREW, finishDefence, finishFindings, hire, RULES, T
 import { callTest } from './ear.js';
 import { monthOf } from './figures.js';
 import { readNotices } from './notices.js';
+import { admits } from './everyday.js';
 import { testQuarters } from './quick.js';
 import { beside, besideText } from './beside.js';
 
@@ -54,7 +55,8 @@ export class Examination {
     const lines = e.lines.map((l) => { const quarter = this.refs(w, l, 'quarter'), year = this.refs(w, filed.get(l.key) ?? l, 'filed'); return { key: l.key, label: l.label, tag: l.tag, quarter, printed: quarter.map((id, i) => (id && this.book.entries[id].how === 'as filed' ? id : year[i])) }; });
     const at = (k) => lines.find((l) => l.key === k), part = (g, s, i) => (g && s && this.book.entries[g].months === this.book.entries[s].months ? this.book.sum(`Gross margin, ${this.book.entries[g].label.split(', ').at(-1)}`, `${g} / ${s} * 100`, '%').id : null), g = at('gross_profit'), s = at('sales');
     if (g && s) lines.splice(lines.indexOf(g) + 1, 0, { key: 'gross_margin', label: 'Gross margin', quarter: g.quarter.map((id, i) => part(id, s.quarter[i])), printed: g.printed.map((id, i) => part(id, s.printed[i])) });
-    this.state.easel = { ends: e.ends, lines }; this.state.tests = testQuarters(w.figs, this.book, { quarters: Math.max(9, e.ends.length), trade: w.company.trade, filings: w.company.filings }); await readNotices(this.state.tests, { sec: this.sec, cik: w.company.cik, book: this.book, filings: w.company.filings, name: w.figs.name }); this.heard(w); this.saved(); return w;
+    this.state.easel = { ends: e.ends, lines }; const paper = w.company.filings.find((f) => /^10-[KQ]$/.test(f.form)), doc = paper && (await this.sec.text(w.company.cik, paper.id).catch(() => null)), said = doc && { ...admits(doc.passages), report: paper };
+    this.state.tests = testQuarters(w.figs, this.book, { quarters: Math.max(9, e.ends.length), trade: w.company.trade, filings: w.company.filings, said }); await readNotices(this.state.tests, { sec: this.sec, cik: w.company.cik, book: this.book, filings: w.company.filings, name: w.figs.name }); this.heard(w); this.saved(); return w;
   }
   /** A call she has listened to is a check of its own, beside the others. */
   heard(w) { const t = this.bench.calls[0] && callTest(this.bench.calls[0], w.figs, this.book); this.state.tests = [...(this.state.tests ?? []).filter((x) => x.test !== 'The earnings call'), ...(t ? [t] : [])]; return t; }
