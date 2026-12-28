@@ -45,6 +45,7 @@ const door = (owner) => createServer(async (req, res) => {
         const { rulings, filed, box_problem, spent, focus, settings, notes, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log: log.filter((l) => l.kind !== 'hears') } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who) && l.kind !== 'hears') }), logged: log.length }); }
       if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner, from(req)));
       if (pathname === '/api/beside') return send(res, 200, await studio.beside(q.get('cik'), q.get('rival') ?? '', owner, from(req)));
+      if (pathname === '/api/said') return send(res, 200, studio.said(q.get('cik'), q.get('about') ?? '', owner));
       if (pathname === '/api/rivals') return send(res, 200, await studio.rivals(q.get('cik')));
       if (pathname === '/api/find') return send(res, 200, (await studio.sec.lookUp((q.get('words') ?? '').slice(0, 60))).slice(0, 6));
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }

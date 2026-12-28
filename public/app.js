@@ -32,6 +32,8 @@ function ruled(t, B) {
     h('section.read', h('p.what', p.what), three(p.matters, p.innocent, p.question), h('div.acts', h('button.go', { type: 'button', onclick: copy(p.question, 'The question is copied.') }, 'Copy the question')))];
 }
 
+/** What was said about one subject: who and when on the left, the words on the right. */
+const quoted = (x, B) => h('section.sides.quotes', h('h2.big.l', 'On the call', h('span', { style: 'font-size:0' }, ' ')), h('p.big.r', `about ${x.about}`), x.rows.filter((r) => B[r.id]?.heard).map((r) => { const e = B[r.id], m = moment(e); return h('div.pair', h('div.l.num', h('strong', r.at), h('small', r.who.replace(/^./, (c) => c.toUpperCase()))), h('div.r.say.heard', m.words, h('div', m.button, h('button.link', { type: 'button', onclick: () => slip(e.id, B) }, 'Source')))); }));
 /** What was filed on the left; what was said on the call, or was not, on the right. */
 function called(t, B) {
   const p = t.sides, rest = (t.same ?? []).filter((x) => !p.pairs.some((y) => y.right === x.right && y.left === x.left)); return [hero(p.first, p.second, [p.left, p.right], pairs(p.pairs, B)),
@@ -125,6 +127,7 @@ function laid(x, B) {
   if (x.what === 'finding') return e.report ? finding(x.finding) : quickOne(x.finding);
   if (x.what === 'beside') { const r = x.beside; return [hero(r.first, r.second, [r.left, r.right], pairs(r.rows.map((y) => ({ ...y, left_is: y.label, right_is: y.label })), B, true)), h('section.read', h('div.three.two', h('div', h('h3', 'A normal explanation'), h('p', r.innocent)), h('div', h('h3', 'What to ask'), h('p', r.question))), picker(r))]; }
   if (x.what === 'rule') return ruled(x.rule, B);
+  if (x.what === 'said') return quoted(x, B);
   if (x.what === 'call') { const t = x.call ?? callOf(e); return t?.sides ? called(t, B) : h('section.read', h('p', 'I have not listened to a call yet.')); }
   if (x.what === 'numbers') { const box = h('div.laid'), again = () => { put(box, canvas(again)); requestAnimationFrame(() => { if (!S.at) S.aim?.(S.finding && e.findings?.[S.finding] ? [e.findings[S.finding].amount, ...e.findings[S.finding].evidence] : null); }); }; again(); return box; }
   if (x.what === 'work') return e.log?.length ? work(e) : h('section.read', h('p', 'I have not examined this company yet. The quick checks are code, so no agent worked on them.'));
@@ -191,11 +194,11 @@ function draw() {
 }
 /** What can be asked next. These are free, so she answers them at once. */
 function chips(busy) {
-  const e = S.exam, d = e?.report, own = e?.company?.own; if (busy || !e || e.status === 'working') return []; const list = [own ? (e.ledger ? 'Draw the payments' : null) : 'Show me the numbers', own ? null : callOf(e)?.sides ? (d || callOf(e).result === 'holds' ? SAID : null) : S.studio.hears && !S.look ? HEAR : null, own ? null : S.rivals?.[0] ? `Compare with ${S.rivals[0].name}` : 'Compare with a year ago', cases(e).length > 1 ? 'Give me every question to ask' : null]; if (d?.keep.length && e.plain) list.push('Could it all be normal?'); else if (!d && cases(e).length) list.push('Why does it matter?'); return list.filter(Boolean);
+  const e = S.exam, d = e?.report, own = e?.company?.own; if (busy || !e || e.status === 'working') return []; const list = [own ? (e.ledger ? 'Draw the payments' : null) : 'Show me the numbers', own ? null : callOf(e)?.sides ? (d || callOf(e).result === 'holds' ? SAID : 'What did they say about cash?') : S.studio.hears && !S.look ? HEAR : null, own ? null : S.rivals?.[0] ? `Compare with ${S.rivals[0].name}` : 'Compare with a year ago', cases(e).length > 1 ? 'Give me every question to ask' : null]; if (d?.keep.length && e.plain) list.push('Could it all be normal?'); else if (!d && cases(e).length) list.push('Why does it matter?'); return list.filter(Boolean);
 }
 const filePicker = (label, cls = '') => { const i = h('input', { type: 'file', accept: `.csv,.tsv,.xlsx,.pdf,.docx,.txt,.md${S.studio.hears ? ',.mp3,.m4a,.wav' : ''}`, 'aria-label': 'Give me a file', onchange: () => { if (i.files[0]) take(i.files[0]); i.value = ''; } }); return h(`label.file${cls}`, label, i); };
 /** The same requests, short enough to stand side by side on a phone. */
-const SHORT = { 'Show me the numbers': 'Numbers', 'Draw the payments': 'Payments', 'Give me every question to ask': 'Questions', 'Could it all be normal?': 'Normal?', 'Why does it matter?': 'So what?', 'Compare with a year ago': 'Year ago', 'Listen to their latest call': 'Hear the call', 'What did they say on the call?': 'The call' };
+const SHORT = { 'Show me the numbers': 'Numbers', 'Draw the payments': 'Payments', 'Give me every question to ask': 'Questions', 'Could it all be normal?': 'Normal?', 'Why does it matter?': 'So what?', 'Compare with a year ago': 'Year ago', 'Listen to their latest call': 'Hear the call', 'What did they say on the call?': 'The call', 'What did they say about cash?': 'About cash' };
 function composer(busy) {
   const at = $('#talkbar'), e = S.exam, live = e?.status === 'working', old = $('#talk'), typed = old?.value ?? '', had = document.activeElement === old, own = S.studio.owner, small = innerWidth < 600; at.hidden = false;
   const hold = live ? (small ? 'Tell me something' : 'Tell me something while I work') : !e ? 'Name a company' : small ? 'Ask, or name a company' : own ? 'Ask me anything, tell me what to do, or name a company to check' : 'Ask me about this, or name a company to check', stamp = `${hold}|${busy}|${chips(busy)}|${key()}`;
@@ -238,6 +241,7 @@ async function atOnce(words, ticker) {
   if (f?.question && /^what (?:should|do|can) i (?:ask|do)(?: (?:them|now|next|about (?:it|this|that)))?$/i.test(w)) return { text: `Ask this: ${f.question}` };
   if (f?.what && /^(?:please )?(?:explain|what is|what does) (?:it|this|that)(?: mean)?(?: (?:to me|simply|in plain words|again))*$|^i do(?:n.t| not) (?:get it|understand)(?: (?:it|this|that))?$/i.test(w)) return { text: `${f.what} ${f.matters ?? ''}` };
   if (/^what (?:did (?:they|management|the company) say|was said) on (?:the|their) (?:earnings )?call$/i.test(w) && callOf(e)?.sides) return show('call', callOf(e).detail);
+  if ((m = /^(?:what (?:did|do|does) (?:they|it|management|the company|anyone) say|what was said)(?: on the (?:earnings )?call)? about (.{2,50}?)(?: on the (?:earnings )?call)?$/i.exec(w) ?? /^did (?:they|it|management|the company|anyone) (?:mention|talk about|discuss|say anything about) (.{2,50}?)(?: on the (?:earnings )?call)?$/i.exec(w)) && callOf(e)) { const r = await ask(`said?cik=${e.company.cik}&about=${encodeURIComponent(m[1])}`); if (!r.none) return r; }
   if (S.studio.hears && !S.look && (m = /^(?:please )?(?:listen to|hear|play) (?:(?:the|their|its) (?:(?:latest|last|newest|most recent) )?(?:earnings )?(?:call|recording)|(https:\/\/\S+))$/i.exec(words.trim()))) return { job: { url: m[1], words } };
   if (/^(?:show me )?(?:how did you work|who did what|your work|watch you work)$/i.test(w)) return show('work');
   if (/^what did you (?:drop|leave out|set aside)$/i.test(w)) return show('dropped', n('dropped') ? 'I looked at these, and dropped them:' : 'I dropped nothing.');

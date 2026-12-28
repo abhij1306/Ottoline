@@ -7,7 +7,7 @@ import { Box } from './box.js';
 import { Mind, Purse } from './claude.js';
 import { Clock, cron } from './clock.js';
 import { discover } from './connectors.js';
-import { Ear } from './ear.js';
+import { Ear, saidAbout } from './ear.js';
 import { Book, refsIn, unsupported } from './book.js';
 import { Web } from './web.js';
 import { TOOLSETS } from './crew.js';
@@ -153,6 +153,11 @@ export class Studio {
         const show = test?.sides ? [{ what: 'call', call: test }] : [], text = test ? `I listened to the ${call.title}, ${mins} minutes. ${test.detail ?? test.why} ${cost}` : `I listened to ${call.file?.name ?? call.title}, ${mins} minutes. Ask me what was said about anything, or have me hold it against your papers and payments. ${cost}`; this.add(cik, 'ottoline', text, { book: Studio.proof(x.book.entries, text, show), ...(show.length && { show }) });
       } catch (e) { this.add(cik, 'ottoline', e.message, { failed: true }); }
     }); return { started: job.started };
+  }
+  /** What was said about one subject on the call she heard last. No AI, so visitors may ask as well. */
+  said(cik, subject, owner = true) {
+    if (!/^(\d{10}|own\d{6,16})$/.test(cik ?? '') || (!owner && /^own/.test(cik) && !this.company(cik).open)) throw new Error('Which company?'); const call = this.calls(cik, owner)[0]; if (!call) return { none: true };
+    const book = new Book(), asked = cut(subject, 60), r = saidAbout(call, asked, book), n = r.rows.length, where = `the ${call.file ? 'recording' : call.title}`; return { text: !r.found ? `Nobody says “${asked}” in ${where}. I looked through all ${Math.round(call.length / 60) || 1} minutes.` : !n ? `It comes up, but I did not hear it clearly enough to quote. Listen to ${where} yourself.` : r.found > n ? `It comes up in ${r.found} sentences of ${where}. These ${n} say the most.` : n === 1 ? `It comes up once in ${where}.` : `It comes up in ${n} sentences of ${where}.`, show: n ? [{ what: 'said', about: asked, rows: r.rows }] : [], book: book.entries };
   }
   /** The owner’s own recording, for playing a moment of it. Public ones play from the company’s site. */
   async sound(id) { const c = Ear.load(join(this.root, 'calls'), id); if (!c?.file) throw new Error('There is no such recording.'); return (await (await this.cabinet()).open(this.company(c.cik).name, c.file.id)).data; }

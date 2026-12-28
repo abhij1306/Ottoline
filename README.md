@@ -63,6 +63,7 @@ Drop a contract, a set of spending rules or a letter into the conversation. It g
 "Listen to their latest call." Ottoline finds the recording a company offers on its own site, hears it through Deepgram, and sets what was filed beside what was said. In her first real call a company's business had used $4.5 million of cash in the year, and in twelve minutes nobody mentioned it.
 
 - **Press Hear it** and that moment plays from the company's own recording, with each word marked as it is spoken.
+- **Ask "What did they say about cash?"**, or about debt, customers or the year ahead. The exact sentences come back with the moment and who said them, each ready to play. If nobody mentioned it, she says so. This needs no AI, so visitors can do it too.
 - **Code does the comparing**, without AI: the figures that match, the ones mentioned without an amount, and the ones never mentioned.
 - **A number she did not hear clearly is refused**, unless a filing confirms it. Deepgram gives a confidence for every word, and code reads it.
 - **She respects a no.** Some companies say at the start that their call may not be transcribed. She listens to the first four minutes for that, stops there and keeps nothing.

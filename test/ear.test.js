@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Book } from '../src/book.js';
-import { amountsIn, callTest, cutTurns, Ear, forbids, mp3, quoteCall, soundsOn, tidy, whoSpeaks } from '../src/ear.js';
+import { amountsIn, callTest, cutTurns, Ear, forbids, mp3, quoteCall, saidAbout, soundsOn, tidy, whoSpeaks } from '../src/ear.js';
 import { Figures } from '../src/figures.js';
 import { company, facts } from './helpers.js';
 
@@ -37,4 +37,8 @@ test('a call is paid for once, within the limit, and left alone when the company
   await ear.listen({ ...ask, url: 'https://teacup.example/q3.mp3' }); await assert.rejects(ear.listen({ ...ask, url: 'https://teacup.example/q2.mp3' }), /left of what I may spend/);
   lines = [[0, 'This call may not be recorded or transcribed without our written consent. Good day to you all and welcome to this quarterly call of ours.']]; paid = 0; const shy = at(); await assert.rejects(shy.listen(ask), /stopped after four minutes/); await assert.rejects(shy.listen(ask), /do not listen/); assert.equal(paid, 1); assert.equal(Ear.of(shy.dir, ask.cik).length, 0);
   await assert.rejects(ear.listen({ ...ask, url: 'http://teacup.example/x.mp3' }), /https/);
+});
+test('what was said about a subject comes back word for word, and a garbled number is left out', () => {
+  const call = callOf([...CALL, [2, 'Thank you, Ann. We expect sales to rise next year. Orders grew 1212% in the core business last year.']]), book = new Book(); let r = saidAbout(call, 'the year ahead', book); assert.equal(r.rows.length, 1); assert.equal(book.get(r.rows[0].id).text, 'We expect sales to rise next year.');
+  r = saidAbout(call, 'orders', book); assert.equal(r.found, 1); assert.equal(r.rows.length, 0); assert.equal(saidAbout(call, 'lawsuits', book).found, 0); assert.equal(saidAbout(call, '(.*)+$', book).found, 0); assert.match(book.get(saidAbout(call, 'their sales', book).rows[0].id).text, /140,000,000/);
 });
