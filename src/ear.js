@@ -122,6 +122,8 @@ export function within(turn, words) {
   for (let i = 0; i + want.length <= have.length; i++) if (want.every((w, j) => have[i + j] === w)) return turn.words.slice(i, i + want.length); return null;
 }
 const heardAt = (call, turn, words) => ({ call: call.id, src: call.url ?? `/api/sound?id=${call.id}`, start: words[0][1], end: words.at(-1)[2], words: words.map(([t, s]) => [t, s]) });
+/** Spoken fractions and names that came back as stray figures, such as “approximately 0.75 indicate” or “three 60 l”. */
+const GARBLED = /(?<![$\d.])\b0\.(?:25|5|75|33|67)\b(?!\s?(?:%|percent|million|billion))|\b\d+ [b-z]\b(?!\.)/;
 /** “12, 12%” said twice comes back as 1212%, and sounds quite sure of itself. */
 const STUTTER = /^\D*(\d{2,3})\1%/;
 /** Enters words from a call in the evidence book. A number must have been heard clearly, or stand in a filing. */
@@ -150,7 +152,7 @@ const TOPICS = [[/^(?:cash|money|liquidity)$/, /\bcash\b|\bliquidity\b/i], [/^(?
 /** Every sentence of a call about one subject, by code: the plainest few, in the order they were said, each ready to play. A number that was not heard clearly keeps its sentence out. */
 export function saidAbout(call, subject, book, most = 5) {
   const about = subject.toLowerCase().replace(/[^\w\s$%-]/g, ' ').replace(/^\s*(?:the|their|its|any|a|an) /, '').replace(/\s+/g, ' ').trim(), words = about.split(' ').filter((w) => w.length > 2 && !/^(?:and|the|for|with|about|their|this|that)$/.test(w)).map((w) => w.replace(/(?:ies|es|s)$/, '').replace(/[^\w]/g, '')).filter((w) => w.length > 1), re = TOPICS.find(([k]) => k.test(about) || k.test(`the ${about}`))?.[1]; if (!re && !words.length) return { about, found: 0, rows: [] };
-  const hits = spokenIn(call).filter((s) => !/forward[- ]looking|actual results (?:may|could)|undue reliance|safe harbor|SEC filings/i.test(s.text) && s.words.length > 5 && (re ? re.test(s.text) : words.every((w) => new RegExp(`\\b${w}`, 'i').test(s.text)))), rows = [];
+  const hits = spokenIn(call).filter((s) => !/forward[- ]looking|actual results (?:may|could)|undue reliance|safe harbor|SEC filings/i.test(s.text) && s.words.length > 5 && !GARBLED.test(s.text) && (re ? re.test(s.text) : words.every((w) => new RegExp(`\\b${w}`, 'i').test(s.text)))), rows = [];
   for (const s of hits.map((s) => ({ ...s, worth: (amountsIn(s.text).length ? 2 : 0) + (s.words.length < 45 ? 1 : 0) })).sort((a, b) => b.worth - a.worth || a.words[0][1] - b.words[0][1])) { if (rows.length >= most) break; try { const e = quoteCall(book, call, s.n, s.words.slice(0, 60).map((w) => w[0]).join(' ')); rows.push({ id: e.id, who: call.who[call.turns[s.n - 1].who] ?? 'a speaker', at: clock(e.heard.start), t: e.heard.start }); } catch { /* not heard clearly enough to print */ } }
   return { about, found: hits.length, rows: rows.sort((a, b) => a.t - b.t) };
 }
