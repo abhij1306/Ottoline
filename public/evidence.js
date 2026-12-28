@@ -37,7 +37,19 @@ const S = { studio: null, cik: null, exam: null, id: null, settings: false, deep
 const here = () => S.studio?.companies.find((c) => c.cik === S.cik), book = () => S.exam?.book ?? {};
 
 // ---------- evidence slips
-const chip = (id, from) => h('button.ref', { type: 'button', title: from?.[id]?.label ?? 'Where this came from', 'aria-label': 'Where this came from', onclick: () => slip(id, from) }, 'i');
+const at = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/** One player for the page. It plays only the words that are quoted, and marks each one as it is spoken. */
+const player = new Audio(); let playing = null; player.preload = 'none';
+const quiet = () => { player.pause(); cancelAnimationFrame(playing?.tick); playing?.end(); playing = null; };
+function moment(e) {
+  const H = e.heard, words = H.words.map(([t]) => h('span', t)), label = () => [h('i', { 'aria-hidden': 'true' }, playing?.b === b ? '■' : '▶'), playing?.b === b ? 'Stop' : 'Hear it'], b = h('button.play', { type: 'button', 'aria-label': `Hear this, at ${at(H.start)} in the recording`, onclick: (ev) => {
+    ev.stopPropagation(); const mine = playing?.b === b; quiet(); if (mine) return;
+    playing = { b, end: () => { put(b, label()); b.removeAttribute('aria-busy'); words.forEach((w) => (w.className = '')); } }; b.setAttribute('aria-busy', 'true'); put(b, label()); if (player.src !== new URL(H.src, location.href).href) player.src = H.src;
+    const step = () => { if (playing?.b !== b) return; const t = player.currentTime; if (!player.paused && t >= H.start - 0.5) b.removeAttribute('aria-busy'); words.forEach((w, i) => (w.className = t >= H.words[i][1] - 0.05 ? 'said' : '')); if (t > H.end + 0.35 || player.ended || !b.isConnected) return quiet(); playing.tick = requestAnimationFrame(step); };
+    player.currentTime = Math.max(0, H.start - 0.25); player.play().then(step).catch((x) => { if (x.name === 'AbortError') return; quiet(); tell('The recording did not play here. You can open it on the company’s page.'); });
+  } }); playing ??= null; put(b, label()); return { button: b, words: h('q', words.map((w, i) => [i ? ' ' : '', w])) };
+}
+const chip = (id, from) => (from ?? book())[id]?.heard ? h('button.ref.ear', { type: 'button', title: 'Hear it', 'aria-label': 'Hear these words', onclick: () => { slip(id, from); $('#slip-body .play')?.click(); } }, '▶') : h('button.ref', { type: 'button', title: from?.[id]?.label ?? 'Where this came from', 'aria-label': 'Where this came from', onclick: () => slip(id, from) }, 'i');
 /** Text with its references turned into buttons. */
 /** A long list waits behind its count. */
 const more = (items, what) => (items.length ? h('details', h('summary', `${items.length} ${what}`), h('ul', items.map((x) => h('li', typeof x === 'string' ? told(x) : x)))) : null);
@@ -59,10 +71,10 @@ function slip(id, from) {
   const B = from ?? book(), d = $('#slip'); let depth = 0;
   const tree = (id) => {
     const e = B[id]; if (!e) return h('p.gone', `${id} is not on show here.`); const filings = (e.from ?? []).filter((x) => typeof x === 'object'), parts = (e.from ?? []).filter((x) => typeof x === 'string');
-    return h('div.leaf', h('p.what', h('b', id), ' ', e.label), typeof e.value !== 'number' && (e.before || e.after) ? null : h('p.worth', worth(e)), e.before || e.after ? h('blockquote.near', e.before ? `… ${e.before} ` : '', h('mark', e.text), e.after ? ` ${e.after} …` : '') : e.text && typeof e.value === 'number' ? h('blockquote', e.text) : null,
+    return h('div.leaf', h('p.what', h('b', id), ' ', e.label), ...(e.heard ? ((m) => [h('p.worth', m.words), h('p', m.button)])(moment(e)) : [typeof e.value !== 'number' && (e.before || e.after) ? null : h('p.worth', worth(e))]), e.before || e.after ? h('blockquote.near', e.before ? `… ${e.before} ` : '', h('mark', e.text), e.after ? ` ${e.after} …` : '') : e.text && typeof e.value === 'number' ? h('blockquote', e.text) : null,
       h('p.how', id[0] === 'S' ? ['Worked out by code: ', h('code', e.how)] : filings.length > 1 ? [`Not printed anywhere. ${e.how[0].toUpperCase()}${e.how.slice(1)}.`] : id[0] === 'Q' && !e.note ? `Exact words, ${e.how}` : `${e.how[0].toUpperCase()}${e.how.slice(1)}`, e.cell ? `, cell ${e.cell.split('!').at(-1)}` : ''),
       filings.length ? h('ul.from', filings.map((f) => h('li', h('a', { href: f.url, target: '_blank', rel: 'noreferrer' }, `${f.form} filed ${day(f.filed)}`), h('small', `${f.start ? `${day(f.start)} to ` : ''}${day(f.end)} · ${f.concept}`)))) : null,
-      e.url ? h('p', h('a', { href: e.url, target: '_blank', rel: 'noreferrer' }, id[0] === 'B' ? 'Open the file in Box' : e.note ? 'Open the filing' : e.outside ? 'Open the page at these words' : 'Open the filing at these words')) : null,
+      e.url ? h('p', h('a', { href: e.url, target: '_blank', rel: 'noreferrer' }, id[0] === 'B' ? 'Open the file in Box' : e.note ? 'Open the filing' : e.heard || /^silent/.test(e.key ?? '') ? 'Open the company’s page with the recording' : e.outside ? 'Open the page at these words' : 'Open the filing at these words')) : null,
       parts.length && depth++ < 14 ? h('div.under-it', h('small', 'Built from'), parts.map(tree)) : null);
   };
   put($('#slip-body'), tree(id)); if (!d.open) d.showModal(); d.scrollTop = 0;
@@ -152,4 +164,4 @@ function curtain(cv, line) {
 }
 const line = () => h('div.bar', { tabindex: 0, role: 'slider', 'aria-label': 'Drag to see more of either side', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(S.at ?? 50) });
 const facing = (a, as, b, bs) => h('section.top2', h('div.l', h('h2', a), h('p', as)), h('div.r', h('h2', b), h('p', bs)));
-export { $, S, act, ask, book, brief, canvas, chart, chip, curtain, day, entry, h, here, hint, line, month, more, num, paras, put, q, reach, s, sign, slip, tell, termed, TESTS, today, told, bare, worth, MARK };
+export { $, S, act, ask, moment, quiet, book, brief, canvas, chart, chip, curtain, day, entry, h, here, hint, line, month, more, num, paras, put, q, reach, s, sign, slip, tell, termed, TESTS, today, told, bare, worth, MARK };

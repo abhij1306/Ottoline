@@ -39,13 +39,14 @@ export class Box {
   async open(company, id) {
     // One look at the folder serves every file opened in the next few seconds.
     const now = Date.now(); if (this.seen?.company !== company || now - this.seen.at > 5000) this.seen = { company, at: now, list: this.caseFiles(company) }; const file = (await this.seen.list).find((f) => f.id === String(id)); if (!file) throw new Error('That file is not in this company’s case folder.');
-    if (file.size > 25e6) throw new Error(`${file.name} is over 25 MB, which is more than I open.`);
+    if (file.size > (/\.(?:mp3|m4a|wav)$/i.test(file.name) ? 48e6 : 25e6)) throw new Error(`${file.name} is over ${/\.(?:mp3|m4a|wav)$/i.test(file.name) ? 48 : 25} MB, which is more than I open.`);
     return kept(`${this.base}|${file.id}|${file.name}|${file.changed}|${file.size}`, () => this.fetched(file));
   }
   async fetched(file) {
     const buf = Buffer.from(await (await this.ask(`/2.0/files/${file.id}/content`)).arrayBuffer()), kind = file.name.split('.').pop().toLowerCase();
     if (kind === 'xlsx') return { ...file, kind: 'sheets', sheets: readXlsx(buf) }; if (['csv', 'tsv'].includes(kind)) return { ...file, kind: 'sheets', sheets: [{ name: file.name, rows: readCsv(textOf(buf)) }] };
     if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64'), pages: readPdf(buf) }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', pages: [kind.startsWith('htm') ? textOf(buf).replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|tr|li|h\d)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&') : textOf(buf)] };
+    if (['mp3', 'm4a', 'wav'].includes(kind)) return { ...file, kind: 'sound', data: buf };
     if (kind === 'docx') return { ...file, kind: 'text', pages: [readDocx(buf)] };
     throw new Error(`I can read spreadsheets (.xlsx, .csv), PDFs, Word files and text, but not .${kind} files.`);
   }

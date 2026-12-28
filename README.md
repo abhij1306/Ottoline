@@ -2,7 +2,7 @@
 
 **Ottoline is an AI agent that checks company accounts and tells you, in plain words, what is worth asking about.** She sends out a team of specialist agents, makes one of them argue the innocent explanation, and gives you a short list: what she found, why it matters, why it may be fine, and the question to ask. Every figure opens to show where it came from.
 
-Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.dev) and uses three Sprites connectors: Anthropic, Box and Exa.
+Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.dev) and uses four Sprites connectors: Anthropic, Box, Exa and Deepgram.
 
 ## What she does
 
@@ -33,13 +33,13 @@ Requests that need no judgement, such as "compare with Dell" or "show me the num
 | Rival comparer | Compares the company with its rivals and asks why they differ |
 | Relationship checker | Finds who buys, who supplies, and who is related to whom |
 | Wording checker | Compares this year's wording with last year's |
-| Earnings-call reader | Compares what management said on calls with the filings |
+| Earnings-call listener | Listens to the recording of the call and holds what was said against the filings |
 | Payments checker | Tests your own lists of payments, for example for repeats |
 | Supplier checker | Looks at who gets the money: large shares, look-alike names, split payments |
 | Contracts and rules checker | Holds your contracts, rules and letters against the payments |
 | Devil's advocate | Argues for the innocent explanation of every finding |
 
-The earnings-call reader needs the Exa connector. The payments, supplier and contracts checkers work only on private books.
+The earnings-call listener needs the Deepgram connector, and Exa to find recordings. The payments, supplier and contracts checkers work only on private books.
 
 ## Quick checks, without AI
 
@@ -57,6 +57,19 @@ Drop a contract, a set of spending rules or a letter into the conversation. It g
 - **Hold a rule against every payment.** She finds a rule and says how to test it. Code then reads the whole list: more than a limit in a month, paid after a contract ended, no name where a name is required, a name the rule does not allow, paid late. The line from the paper is shown beside the payments that do not follow it.
 - **The number must be in the paper.** A limit of £4,000 is refused if the contract says £4,200.
 - **It stays on watch.** A rule tested once is held against every new file you add. That part is code, so it is free. Ask her to drop a rule and she does.
+
+## Her ear
+
+"Listen to their latest call." Ottoline finds the recording a company offers on its own site, hears it through Deepgram, and sets what was filed beside what was said. In her first real call a company's business had used $4.5 million of cash in the year, and in twelve minutes nobody mentioned it.
+
+- **Press Hear it** and that moment plays from the company's own recording, with each word marked as it is spoken.
+- **Code does the comparing**, without AI: the figures that match, the ones mentioned without an amount, and the ones never mentioned.
+- **A number she did not hear clearly is refused**, unless a filing confirms it. Deepgram gives a confidence for every word, and code reads it.
+- **She respects a no.** Some companies say at the start that their call may not be transcribed. She listens to the first four minutes for that, stops there and keeps nothing.
+- **Each call is paid for once** and kept. A twelve-minute call costs about nine cents at most. A limit in Settings, $3 to begin with, holds for all calls together.
+- **Bring your own recording.** Add an MP3, M4A or WAV to the conversation and it goes to your Box.
+
+She names speakers by role, such as the chief executive, because a transcript often gets names wrong.
 
 ## Beside a rival
 
@@ -91,11 +104,11 @@ The findings are questions, not verdicts. There is no score, and no advice to bu
 - An examination is a long job with several agents at once, and it keeps its evidence book, filings and history on the Sprite's own disk. If it stops half way, she carries on from the work already handed in.
 - The Sprite sleeps when nobody needs it. "Check now" looks for new filings. If you want it every day, switch it on in Settings and choose the time: that makes one automation, which wakes the Sprite, looks and lets it sleep. It is off until you do, and switching it off removes it.
 - One process has two doors. The owner's needs a Fly.io login. The visitors' door is read-only, and runs the standard checks on any US company without AI, so visitors can't spend the owner's money. The owner can set a small daily amount for visitors' questions; it starts at nothing.
-- There are no keys in the code or on the machine. Claude, Box and Exa are reached through connectors.
+- There are no keys in the code or on the machine. Claude, Box, Exa and Deepgram are reached through connectors.
 
 ## Run your own
 
-You need Node 24 or later, and a Sprite with the Anthropic connector. Box and Exa are optional.
+You need Node 24 or later, and a Sprite with the Anthropic connector. Box, Exa and Deepgram are optional.
 
 ```sh
 npm ci
@@ -109,12 +122,13 @@ Each examination has a spending limit, and so do each day and the whole studio. 
 
 ## What she can't do
 
-- Figures come only from filings or your own files. She reads published transcripts of earnings calls through web search. Transcripts can contain mistakes, so a quotation from outside the filings is marked as such.
+- Figures come only from filings or your own files. What was said on a call is quoted as heard, and marked as spoken words, never as a filed figure.
+- Many companies offer their calls only through a player that asks for a name and an email. She does not go round that. You can add the recording yourself if you have one.
 - Companies outside the US, funds and very new companies often file no quarterly figures she can read.
 - A scanned PDF holds no words that code can check. What is read from one is marked as read by eye.
 
 ## Credits
 
-Figures and filings come from the SEC's EDGAR. Font: Familjen Grotesk, under the SIL Open Font License.
+Figures and filings come from the SEC's EDGAR. Calls are turned into words by Deepgram. Font: Familjen Grotesk, under the SIL Open Font License.
 
 MIT licence.

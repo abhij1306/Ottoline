@@ -6,6 +6,7 @@ import { Box } from './box.js';
 import { Mind, Purse } from './claude.js';
 import { Clock, cron } from './clock.js';
 import { discover } from './connectors.js';
+import { Ear } from './ear.js';
 import { Book, refsIn, unsupported } from './book.js';
 import { Web } from './web.js';
 import { TOOLSETS } from './crew.js';
@@ -16,7 +17,7 @@ import { reportFiles } from './report.js';
 import { plainWords } from './plain.js';
 import { Sec } from './sec.js';
 
-const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, guests: 0, box: true, porter: { on: false, begins: false, at: '09:00', zone: 'UTC' } };
+const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [], team: {}, own: [], rules: [], limit: 6, web: true, daily: 15, allowance: 50, guests: 0, listen: 3, box: true, porter: { on: false, begins: false, at: '09:00', zone: 'UTC' } };
 export const RULINGS = ['Explained', 'Ask them', 'Keep watching', 'Not important'];
 /** The most one visitor's question may cost, in dollars. */
 const GUEST = 0.15;
@@ -25,8 +26,8 @@ const cut = (v, n) => String(v ?? '').trim().slice(0, n), num = (v, lo, hi, d) =
 const awake = (...a) => execFile('sprite-env', ['keep-awake', ...a], () => {});
 
 export class Studio {
-  constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box, clock = new Clock() } = {}) {
-    Object.assign(this, { root, connect, clock, fixed: { mind, box }, job: null }); for (const d of ['companies', 'exams']) mkdirSync(join(root, d), { recursive: true });
+  constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box, ear, clock = new Clock() } = {}) {
+    Object.assign(this, { root, connect, clock, fixed: { mind, box, ear }, job: null, hears: !!ear }); if (!mind && !ear) this.ears().catch(() => {}); for (const d of ['companies', 'exams']) mkdirSync(join(root, d), { recursive: true });
     this.purse = new Purse(join(root, 'spent.json'), () => this.settings().allowance, () => this.settings().daily); this.sec = sec ?? new Sec({ dir: join(root, 'cache'), contact: () => this.read('contact.json')?.email });
     // A restart in the middle of a job leaves it half done. Say so instead of showing it as still running.
     for (const e of this.exams()) if (e.status === 'working') this.write(`exams/${e.id}.json`, { ...this.read(`exams/${e.id}.json`), status: 'stopped', problem: 'The studio restarted before this was finished.' });
@@ -44,9 +45,13 @@ export class Studio {
 
   /** Box by itself, for work that needs no AI. */
   async cabinet() { return this.settings().box ? (this.fixed.box ?? (this.fixed.mind ? null : ((c) => (c.box ? new Box({ base: c.box }) : null))(await this.connect()))) : null; }
+  /** What listening needs. It uses no AI model of hers, only Deepgram and the search for the recording. */
+  async ears(c) { c ??= this.fixed.ear || this.fixed.mind ? {} : await this.connect(); const web = this.settings().web && c.exa ? new Web({ base: c.exa, book: join(this.root, 'web.json') }) : null, ear = this.fixed.ear ?? (c.deepgram ? new Ear({ base: c.deepgram, dir: join(this.root, 'calls'), web, limit: () => this.settings().listen }) : null); this.hears = !!ear; return { ear, web }; }
+  /** The calls she has listened to for a company. */
+  calls(cik) { return Ear.of(join(this.root, 'calls'), cik); }
   async tools() {
     const c = this.fixed.mind ? {} : await this.connect(), base = c.anthropic; if (!this.fixed.mind && !base) throw new Error('Ottoline has no mind yet. Connect Anthropic to this Sprite on Fly.io.');
-    return { mind: this.fixed.mind ?? Mind.over(base, this.purse), box: this.settings().box ? (this.fixed.box ?? (c.box ? new Box({ base: c.box }) : null)) : null, web: this.settings().web && c.exa ? new Web({ base: c.exa, book: join(this.root, 'web.json') }) : null };
+    return { mind: this.fixed.mind ?? Mind.over(base, this.purse), box: this.settings().box ? (this.fixed.box ?? (c.box ? new Box({ base: c.box }) : null)) : null, ...(await this.ears(c)) };
   }
   begin(kind, cik, work) {
     if (this.job) throw new Error('Ottoline is busy with one thing already. She will be free when it is done.'); const job = (this.job = { kind, cik, stop: false, words: [], started: new Date().toISOString() }); awake('--for', '45m');
@@ -59,11 +64,11 @@ export class Studio {
   async drawer(cik) { const box = await this.cabinet(); if (!box) throw new Error('Box is not connected.'); const d = await box.drawers(this.company(cik).name); return { url: `https://app.box.com/folder/${d.cases}` }; }
   /** The canvas and the standard tests, with no AI. Visitors may ask for any company, up to a number a day. */
   async easel(who, owner) {
-    if (/^own\d/.test(who)) { const c = this.company(who); if (!owner && !c.open) throw new Error('That is not on show.'); const box = await this.cabinet(), x = new Examination({ sec: this.sec, box, settings: this.settings(), state: { company: { cik: c.cik, name: c.name, ticker: '', own: true, unit: c.unit } }, rules: c.keeps }); await x.books(box ? await box.caseFiles(c.name) : []); return x.state; }
+    if (/^own\d/.test(who)) { const c = this.company(who); if (!owner && !c.open) throw new Error('That is not on show.'); const box = await this.cabinet(), x = new Examination({ sec: this.sec, box, settings: this.settings(), state: { company: { cik: c.cik, name: c.name, ticker: '', own: true, unit: c.unit } }, rules: c.keeps, calls: this.calls(c.cik) }); await x.books(box ? await box.caseFiles(c.name) : []); return x.state; }
     const [hit] = /^\d{10}$/.test(who) ? [{ cik: who }] : await this.sec.lookUp(String(who ?? '').slice(0, 60)); if (!hit) throw new Error('The SEC has no company by that name.');
     this.quick ??= new Map(); const old = this.quick.get(hit.cik); if (old && Date.now() - old.at < 6 * 36e5) return old.x;
     if (!owner) this.count();
-    const c = await this.sec.company(hit.cik), x = new Examination({ sec: this.sec, settings: { ...this.settings(), quarters: 6 }, state: { company: { cik: c.cik, name: c.name, ticker: c.ticker } } }); const dull = `${c.name} files no recent quarterly figures that I can read. Funds and most foreign companies don’t. Try a US company, such as NVDA or BA.`;
+    const c = await this.sec.company(hit.cik), x = new Examination({ sec: this.sec, calls: this.calls(hit.cik), settings: { ...this.settings(), quarters: 6 }, state: { company: { cik: c.cik, name: c.name, ticker: c.ticker } } }); const dull = `${c.name} files no recent quarterly figures that I can read. Funds and most foreign companies don’t. Try a US company, such as NVDA or BA.`;
     try { await x.easel(); } catch (e) { throw / 404 /.test(e.message) ? new Error(dull) : e; } if (x.state.easel.lines.length < 6) throw new Error(dull);
     this.quick.set(hit.cik, { at: Date.now(), x: x.state }); if (this.quick.size > 40) this.quick.delete(this.quick.keys().next().value); return x.state;
   }
@@ -80,7 +85,7 @@ export class Studio {
     this.begin('examination', cik, async (job) => {
       job.state = state; save();
       try {
-        const x = new Examination({ ...(await this.tools()), sec: this.sec, settings, state, rules: c.keeps, minds: this.minds(id), stop: () => job.stop, hear: () => job.words.splice(0), saved: () => { if (Date.now() - last > 1500) { last = Date.now(); state.spent = tally(x.till); save(); } } });
+        const x = new Examination({ ...(await this.tools()), sec: this.sec, settings, state, calls: this.calls(cik), rules: c.keeps, minds: this.minds(id), stop: () => job.stop, hear: () => job.words.splice(0), saved: () => { if (Date.now() - last > 1500) { last = Date.now(); state.spent = tally(x.till); save(); } } });
         try { await x.run({ focus: state.focus, past: c.rulings.slice(-20), resumed: !!was }); } finally { state.spent = tally(x.till); }
         state.status = 'done'; rmSync(join(this.root, 'minds', id), { recursive: true, force: true }); const now = this.company(cik); this.write(`companies/${cik}.json`, { ...now, news: [], seen: c.own ? undefined : ((await this.sec.company(cik)).filings[0]?.id ?? now.seen) }); save(); await this.fileInBox(state, x.box); if (job.words.length) { const left = job.words.splice(0).join('\n'); this.next = () => { try { this.talk(cik, left, true); } catch (e) { console.error(e.message); } }; }
       } catch (e) { state.status = 'stopped'; state.problem = e.message; throw e; } finally { save(); }
@@ -105,7 +110,7 @@ export class Studio {
   /** Adds a line to the conversation kept with a company. */
   add(cik, who, text, more) { const now = this.company(cik); now.chat = [...now.chat, { who, text, at: new Date().toISOString(), ...more }].slice(-80); this.write(`companies/${cik}.json`, now); }
   /** The evidence that a text and what is laid under it rest on. */
-  static proof(book, text, show = []) { const ids = [...(text.match(/\b[FSQB]\d+/g) ?? []), ...show.flatMap((x) => [...(x.beside?.rows ?? []).flatMap((r) => [r.left, r.right]), ...(x.rule ? [x.rule.rule, x.rule.total, ...x.rule.figures] : [])])], all = new Set(), walk = (id) => { if (all.has(id) || !book[id]) return; all.add(id); for (const f of book[id].from ?? []) if (typeof f === 'string') walk(f); }; ids.forEach(walk); return Object.fromEntries([...all].map((id) => [id, book[id]])); }
+  static proof(book, text, show = []) { const ids = [...(text.match(/\b[FSQB]\d+/g) ?? []), ...show.flatMap((x) => [...[x.beside?.rows, x.call?.sides?.pairs, x.call?.same].flatMap((l) => l ?? []).flatMap((r) => [r.left, r.right]), ...(x.rule ? [x.rule.rule, x.rule.total, ...x.rule.figures] : [])])], all = new Set(), walk = (id) => { if (all.has(id) || !book[id]) return; all.add(id); for (const f of book[id].from ?? []) if (typeof f === 'string') walk(f); }; ids.forEach(walk); return Object.fromEntries([...all].map((id) => [id, book[id]])); }
   /** `kept`: words said during an examination that ended before she could read them. They are in the conversation already. */
   talk(cik, words, kept = false) {
     const c = this.company(cik), text = cut(words, 2000); if (!text) throw new Error('Say something first.');
@@ -115,7 +120,7 @@ export class Studio {
     const job = this.begin('talk', cik, async (job) => {
       if (!kept) this.add(cik, 'owner', text); job.steps = [];
       try {
-        const all = this.settings(), x = new Examination({ ...(await this.tools()), sec: this.sec, settings: { ...all, run: all.limit, limit: 1.2 }, state: s, rules: c.keeps, stop: () => job.stop, saved: () => { const l = s.log.at(-1); if (l && l.kind !== 'snag') job.steps = [...job.steps, { who: l.who, text: l.text }].slice(-6); } }), before = s.log.length;
+        const all = this.settings(), x = new Examination({ ...(await this.tools()), sec: this.sec, settings: { ...all, run: all.limit, limit: 1.2 }, state: s, calls: this.calls(cik), rules: c.keeps, stop: () => job.stop, saved: () => { const l = s.log.at(-1); if (l && l.kind !== 'snag') job.steps = [...job.steps, { who: l.who, text: l.text }].slice(-6); } }), before = s.log.length;
         const r = await x.talk(text, { chat, desk: {
           notes: c.notes, rulings: RULINGS, check: (name) => this.glance(name), change: (i) => this.change(i, cik), rule: async ({ finding, ruling, why }) => { await this.rule(latest.id, finding, ruling, why, s); return 'Written down.'; },
           remember: (fact) => { const now = this.company(cik); now.notes = [...(now.notes ?? []), cut(fact, 300)].slice(-20); this.write(`companies/${cik}.json`, now); return 'Noted.'; },
@@ -127,6 +132,22 @@ export class Studio {
       } catch (e) { this.add(cik, 'ottoline', `I could not answer that. ${e.message}`, { failed: true }); }
     }); return { started: job.started };
   }
+  /** Listens to one recording: the newest the company offers, an address the owner gives, or a file in their Box. Code does all of it. */
+  hear(cik, { words = 'Listen to their latest call', url, file } = {}) {
+    const c = this.company(cik), latest = this.exams().find((e) => e.cik === cik && e.status === 'done'), s = latest ? this.exam(latest.id) : { company: { cik, name: c.name, ticker: c.ticker, ...(c.own && { own: true, unit: c.unit }) } }; if (!this.hears) throw new Error('Listening needs the Deepgram connector. Connect it to this Sprite on Fly.io.');
+    const job = this.begin('talk', cik, async (job) => {
+      this.add(cik, 'owner', cut(words, 400)); job.steps = [];
+      try {
+        const { ear, web } = await this.ears(), x = new Examination({ ear, web, box: file ? await this.cabinet() : null, sec: this.sec, settings: this.settings(), state: s, calls: this.calls(cik), saved: () => { const l = s.log.at(-1); if (l) job.steps = [...job.steps, { who: l.who, text: l.text }].slice(-6); } }), before = s.log.length; let page;
+        if (!url && !file) { x.note('ottoline', 'does', 'looks for a recording the company offers of its own call'); const r = await ear.find(c); ({ url, page } = r.recordings[0] ?? {}); if (!url) { s.log.length = before; return this.add(cik, 'ottoline', `I found no recording on ${c.name}’s own site that anyone may open. Many companies keep theirs behind a form, and I don’t go round that. If you have one you may use, give it to me with the + button, or send me its address.`); } }
+        const { call, test } = await x.bench.hear({ url, page, file }), mins = Math.round(call.length / 60) || 1, cost = call.again ? 'I had heard it already, so it cost nothing.' : `It cost $${call.usd.toFixed(2)}.`; s.log.length = before;
+        if (test) { s.tests = [...(s.tests ?? []).filter((t) => t.test !== test.test), test]; if (latest) this.write(`exams/${latest.id}.json`, s); this.quick?.delete(cik); }
+        const show = test?.sides ? [{ what: 'call', call: test }] : [], text = test ? `I listened to the ${call.title}, ${mins} minutes. ${test.detail ?? test.why} ${cost}` : `I listened to ${call.file?.name ?? call.title}, ${mins} minutes. Ask me what was said about anything, or have me hold it against your papers and payments. ${cost}`; this.add(cik, 'ottoline', text, { book: Studio.proof(x.book.entries, text, show), ...(show.length && { show }) });
+      } catch (e) { this.add(cik, 'ottoline', e.message, { failed: true }); }
+    }); return { started: job.started };
+  }
+  /** The owner’s own recording, for playing a moment of it. Public ones play from the company’s site. */
+  async sound(id) { const c = Ear.load(join(this.root, 'calls'), id); if (!c?.file) throw new Error('There is no such recording.'); return (await (await this.cabinet()).open(this.company(c.cik).name, c.file.id)).data; }
   /** Settings changed by asking for it. */
   change(i, cik) {
     const v = this.settings(), team = { ...v.team }; for (const [ks, on] of [[i.switch_on, true], [i.switch_off, false]]) for (const k of ks ?? []) team[k] = { ...team[k], on }; if (i.instruct?.specialist) { if (!crewOf(v)[i.instruct.specialist]) throw new Error(`There is no specialist ${i.instruct.specialist}.`); team[i.instruct.specialist] = { ...team[i.instruct.specialist], extra: i.instruct.extra ?? '' }; }
@@ -142,7 +163,7 @@ export class Studio {
   }
   async rivals(cik) { const c = await this.sec.company(cik); return rivalsOf(c.sic, c.ticker); }
   /** Puts a file from the owner into the company's case folder in Box, where she and only she reads it. */
-  async give(cik, name, data) { const box = await this.cabinet(); if (!box) throw new Error('Box is not connected, or is switched off in Settings.'); if (!/\.(xlsx|csv|tsv|pdf|docx|txt|md|json|html?)$/i.test(name)) throw new Error('I can read spreadsheets, PDFs, Word files and text.'); const f = await box.give(this.company(cik).name, name, data); this.quick?.delete(cik); return { name: f.name, url: f.url }; }
+  async give(cik, name, data) { const box = await this.cabinet(); if (!box) throw new Error('Box is not connected, or is switched off in Settings.'); if (!/\.(xlsx|csv|tsv|pdf|docx|txt|md|json|html?|mp3|m4a|wav)$/i.test(name)) throw new Error('I can read spreadsheets, PDFs, Word files and text, and listen to MP3, M4A and WAV.'); const f = await box.give(this.company(cik).name, name, data); this.quick?.delete(cik); return { id: f.id, name: f.name, url: f.url }; }
   /** What visitors' questions have cost today, and whether there is room for another. Nothing, unless the owner sets an amount. */
   guestsLeft() { const day = new Date().toISOString().slice(0, 10), g = this.read('guests.json') ?? { days: {} }; return { day, g, left: this.settings().guests - (g.days[day] ?? 0) - (this.guestsIn ?? 0) * GUEST }; }
   /** A visitor's question about something on show. She may only read, nothing is kept, and it has its own small daily limit. */
@@ -151,7 +172,7 @@ export class Studio {
     if (this.guestsLeft().left < GUEST) throw new Error('I have answered all the questions the owner allows for today. Everything else here still works.'); if ((this.guestsIn ?? 0) >= 2) throw new Error('I am answering two other people. Try again in a minute.');
     this.guestsIn = (this.guestsIn ?? 0) + 1; awake('--for', '5m'); const s = structuredClone(e); delete s.rulings; delete s.focus; let x;
     try {
-      x = new Examination({ ...(await this.tools()), web: null, sec: this.sec, settings: { ...this.settings(), rules: [], limit: GUEST, web: false }, state: s });
+      x = new Examination({ ...(await this.tools()), web: null, ear: null, calls: this.calls(c.cik), sec: this.sec, settings: { ...this.settings(), rules: [], limit: GUEST, web: false }, state: s });
       const said = (Array.isArray(chat) ? chat : []).slice(-6).map((m) => ({ who: m?.who === 'ottoline' ? 'ottoline' : 'owner', text: cut(m?.text, 800) })), r = await x.talk(text, { chat: said, guest: true, desk: { check: (name) => this.glance(name, false) } });
       return { text: r.text, show: r.show, book: Object.fromEntries(Object.entries(Studio.proof(s.book, r.text, r.show)).map(([k, { url, ...v }]) => [k, c.own || k[0] === 'B' ? v : s.book[k]])) };
     } catch (err) { console.error('visitor', err.code ?? '', err.message); throw new Error(err.code === 'money' ? 'That question needs more work than a visitor’s question may cost. Try a narrower one.' : 'I could not answer that one with evidence. Try asking it another way.'); }
@@ -160,7 +181,7 @@ export class Studio {
   stop() { if (this.job) this.job.stop = true; }
 
   save(v) {
-    const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('daily' in v) n.daily = num(v.daily, 0, 100, s.daily); if ('guests' in v) n.guests = num(v.guests, 0, 10, s.guests); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
+    const s = this.settings(), n = { ...s }; if (v.reader in READERS) n.reader = v.reader; if ('materiality' in v) n.materiality = num(v.materiality, 0, 20, s.materiality); if ('quarters' in v) n.quarters = Math.round(num(v.quarters, 4, 12, s.quarters)); if ('limit' in v) n.limit = num(v.limit, 0.5, 20, s.limit); if ('daily' in v) n.daily = num(v.daily, 0, 100, s.daily); if ('guests' in v) n.guests = num(v.guests, 0, 10, s.guests); if ('listen' in v) n.listen = num(v.listen, 0, 50, s.listen); if ('allowance' in v) n.allowance = num(v.allowance, 0, 100, s.allowance);
     if (Array.isArray(v.sisters)) n.sisters = v.sisters.map((x) => cut(x, 12).toUpperCase()).filter(Boolean).slice(0, 4); if (Array.isArray(v.rules)) n.rules = v.rules.map((x) => cut(x, 300)).filter(Boolean).slice(0, 20); if (typeof v.box === 'boolean') n.box = v.box; if (typeof v.web === 'boolean') n.web = v.web; if (v.porter && 'begins' in v.porter) n.porter = { ...DEFAULTS.porter, ...s.porter, begins: !!v.porter.begins };
     if (Array.isArray(v.own)) n.own = v.own.slice(0, 6).map((o, i) => ({ key: /^own\d+$/.test(o.key) ? o.key : `own${Date.now() % 1e7}${i}`, name: cut(o.name, 40), does: cut(o.does, 160), brief: cut(o.brief, 1500), toolsets: (o.toolsets ?? []).filter((t) => t in TOOLSETS) })).filter((o) => o.name && o.brief);
     if (v.team) for (const k of Object.keys(crewOf(n))) if (v.team[k]) n.team = { ...n.team, [k]: { on: v.team[k].on !== false, extra: cut(v.team[k].extra, 600), effort: ['low', 'medium', 'high'].includes(v.team[k].effort) ? v.team[k].effort : 'medium', model: v.team[k].model === 'strong' ? 'strong' : 'light' } };
@@ -186,6 +207,6 @@ export class Studio {
   onShow(id, cik = this.exam(id).company.cik) { return !!this.company(cik).open && this.exams().find((e) => e.cik === cik && e.status === 'done')?.id === id; }
   async view(owner) {
     const s = this.settings(), all = this.companies().filter((c) => owner || c.open), cik = new Set(all.map((c) => c.cik)), shown = this.exams().filter((e) => cik.has(e.cik) && (owner || this.onShow(e.id, e.cik))), j = this.job && cik.has(this.job.cik) ? { kind: this.job.kind, cik: this.job.cik, id: this.job.state?.id, started: this.job.started, steps: owner ? this.job.steps : undefined } : null;
-    return { owner, companies: all.map(({ chat, rulings, seen, notes, ...c }) => ({ ...c, ...(owner ? { chat, notes, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
+    return { owner, companies: all.map(({ chat, rulings, seen, notes, ...c }) => ({ ...c, ...(owner ? { chat, notes, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, hears: owner && this.hears, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
   }
 }

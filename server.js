@@ -9,7 +9,7 @@ import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
-const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const squeeze = promisify(gzip);
 /** Answers are packed small, and a page that already holds the same answer is told so. */
@@ -22,7 +22,7 @@ const bodyOf = async (req) => { let s = ''; for await (const c of req) if ((s +=
 
 const DO = {
   look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), hangown: ({ name, unit }) => studio.hangOwn(name, unit), drawer: ({ cik }) => studio.drawer(cik), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
-  rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), explain: ({ id }) => studio.explain(id), open: ({ cik, open }) => studio.show(cik, open), porter: ({ daily }) => studio.porter(daily === true), schedule: (v) => studio.schedule(v),
+  rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), listen: ({ cik, words, url, file }) => studio.hear(cik, { words, url, file }), explain: ({ id }) => studio.explain(id), open: ({ cik, open }) => studio.show(cik, open), porter: ({ daily }) => studio.porter(daily === true), schedule: (v) => studio.schedule(v),
 };
 let drops = { hour: 0, n: 0 };
 /** Reads a file sent as the body of a request. */
@@ -46,10 +46,13 @@ const door = (owner) => createServer(async (req, res) => {
       if (pathname === '/api/rivals') return send(res, 200, await studio.rivals(q.get('cik')));
       if (pathname === '/api/find') return send(res, 200, (await studio.sec.lookUp((q.get('words') ?? '').slice(0, 60))).slice(0, 6));
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
+      if (pathname === '/api/sound' && owner) {
+        const b = await studio.sound(q.get('id') ?? ''), m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''), from = m ? Math.min(+m[1], b.length - 1) : 0, to = m?.[2] ? Math.min(+m[2], b.length - 1) : b.length - 1;
+        res.writeHead(m ? 206 : 200, { ...HEADERS, 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'content-length': to - from + 1, ...(m && { 'content-range': `bytes ${from}-${to}/${b.length}` }), 'cache-control': 'private, max-age=600' }); return res.end(b.subarray(from, to + 1)); }
       if (pathname === '/health') return send(res, 200, { ok: true });
     } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await drop(req, q));
     } else if (req.method === 'POST' && owner && pathname === '/api/give') {
-      if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await studio.give(q.get('cik'), q.get('name') || 'file.txt', await fileOf(req, 20)));
+      if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await studio.give(q.get('cik'), q.get('name') || 'file.txt', await fileOf(req, /\.(?:mp3|m4a|wav)$/i.test(q.get('name') ?? '') ? 45 : 20)));
     } else if (req.method === 'POST' && pathname === '/api/ask') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
       const { id, words, chat } = await bodyOf(req); return send(res, 200, await studio.guest(id, words, chat));
