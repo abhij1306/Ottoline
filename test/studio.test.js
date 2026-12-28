@@ -78,6 +78,7 @@ test('a ledger over two files: dates the British way, the total row, and repeats
 
 test('invoice and row numbers are names, not figures', () => {
   assert.deepEqual(figuresIn('invoices 605 and 608, numbers 0000046573 and 0000046977, in rows 256 and 257').map((f) => f.text), []);
+  assert.deepEqual(figuresIn('Paragraph 2.13 and paragraphs 3.1, 4.5 say so; note 7 cost $5 million').map((f) => f.value), [5e6]);
   assert.deepEqual(figuresIn('invoice 605 was for £1,200 and the number 608 million stands').map((f) => f.value), [1200, 608e6]);
 });
 
