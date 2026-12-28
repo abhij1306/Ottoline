@@ -182,8 +182,9 @@ export class Studio {
   /** What visitors' questions have cost today, and whether there is room for another. Nothing, unless the owner sets an amount. */
   guestsLeft() { const day = new Date().toISOString().slice(0, 10), g = this.read('guests.json') ?? { days: {} }; return { day, g, left: this.settings().guests - (g.days[day] ?? 0) - (this.guestsIn ?? 0) * GUEST }; }
   /** A visitor's question about something on show. She may only read, nothing is kept, and it has its own small daily limit. */
-  async guest(id, words, chat = [], from) {
-    const e = this.exam(id), c = this.company(e.company.cik), text = cut(words, 400); if (!this.onShow(id)) throw new Error('That is not on show.'); if (text.length < 3) throw new Error('Ask something first.');
+  async guest(id, words, chat = [], from, cik) {
+    // Without an examination she answers from the quick checks, for any US-listed company the visitor has just opened.
+    if (!id && !/^\d{10}$/.test(cik ?? '')) throw new Error('Which company?'); if (id && !this.onShow(id)) throw new Error('That is not on show.'); const e = id ? this.exam(id) : await this.easel(cik, false, from), c = e.company, text = cut(words, 600); if (text.length < 3) throw new Error('Ask something first.');
     if (this.guestsLeft().left < GUEST) throw new Error('I have answered all the questions the owner allows for today. Everything else here still works.'); if ((this.guestsIn ?? 0) >= 2) throw new Error('I am answering two other people. Try again in a minute.');
     this.share(from, 'asks', 12, 'That was your twelfth question today, which is one visitor’s share. Everything that needs no AI still works.');
     this.share(from, 'cents', 30, 'You have used one visitor’s share of today’s questions. Everything that needs no AI still works.', 0);

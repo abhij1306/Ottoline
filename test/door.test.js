@@ -28,3 +28,8 @@ test('no link into the owner’s Box and no cost reaches a visitor', async () =>
   const { s } = await showing('Yes.'), c = s.hangOwn('Lantern', 'GBP'); s.show(c.cik, true); const e = s.open({ company: { cik: c.cik, own: true }, spent: { usd: 1 }, focus: 'x', settings: {}, tests: [], book: { B1: { id: 'B1', url: 'https://app.box.com/file/1', value: 2 } } }); assert.ok(!/box\.com|spent|focus|settings/.test(JSON.stringify(e))); assert.equal(e.book.B1.value, 2);
   assert.equal((await s.view(false)).companies[0].ticker, 'TEA');
 });
+test('a visitor can challenge a quick check, within the same limits, but not a company’s private books', async () => {
+  const { s } = await showing('Yes.'); s.save({ guests: 1 }); const cik = (await s.easel('TEA', false)).company.cik; assert.equal((await s.guest(undefined, 'I doubt finding 1', [], '203.0.113.9', cik)).text, 'Yes.');
+  const own = s.hangOwn('Lantern', 'GBP'); for (const x of [own.cik, undefined, '../settings']) await assert.rejects(s.guest(undefined, 'What is in it?', [], '203.0.113.9', x), /Which company/);
+  let ok = 0; for (let i = 0; i < 30; i++) await s.guest(undefined, 'I doubt finding 1', [], '203.0.113.8', cik).then(() => ok++, () => {}); assert.ok(ok >= 1 && ok <= 12, `${ok}`);
+});
