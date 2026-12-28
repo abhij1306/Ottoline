@@ -1,5 +1,5 @@
 // Ottoline leads. She decides what is worth examining, who looks at it, whose work goes back, and what reaches the owner.
-import { Agent } from './claude.js';
+import { Agent, MODELS } from './claude.js';
 import { Bench, int, list, obj, str } from './bench.js';
 import { Book, refsIn } from './book.js';
 import { ACCUSES, checkText, CREW, finishDefence, finishFindings, hire, RULES, TOOLSETS } from './crew.js';
@@ -61,7 +61,7 @@ export class Examination {
       } catch (e) { seat.doing = 'stopped'; seat.note = e.message; throw e; } finally { this.saved(); }
     };
     const lead = new Agent({
-      mind: this.mind, till: this.till, name: 'Ottoline', effort: settings.leadEffort ?? 'medium', turns: 18, note: (k, t) => this.note('ottoline', k, t),
+      mind: this.mind, till: this.till, name: 'Ottoline', effort: settings.leadEffort ?? 'medium', model: MODELS.strong, turns: 18, note: (k, t) => this.note('ottoline', k, t),
       system: `${VOICE}\n\nYou lead the examination. You do not do the specialists’ work. You decide what this company’s accounts need, write each specialist a brief that is specific to this company, read what comes back, send weak work back, have the defence answer what is left, and choose what the owner sees. Two or three findings that hold are worth more than eight that might.\n\n${RULES}`,
       tools: [
         { name: 'dispatch', description: 'Sends one specialist to work and waits for what they hand in. Send several at once by calling this several times in one go. Give each a brief about this company: which quarters, which figures, which filings, what puzzles you. Specialists cannot see each other’s work or yours.', input_schema: obj({ specialist: { type: 'string', enum: canUse.map(([k]) => k) }, task: str('The brief, three to six sentences') }, ['specialist', 'task']), say: (i) => `sends out ${crew[i.specialist].name.toLowerCase()}`, run: dispatch },

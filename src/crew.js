@@ -1,6 +1,6 @@
 // The people in the studio. Each is an agent of its own: a separate mind, a brief, and only the tools that trade needs.
 // They can be switched off, given extra instructions, or joined by specialists the owner writes.
-import { Agent } from './claude.js';
+import { Agent, MODELS } from './claude.js';
 import { obj, str, list } from './bench.js';
 import { refsIn, unsupported } from './book.js';
 
@@ -18,7 +18,7 @@ export const CREW = {
     brief: 'You hang a comparable company beside this one. If none was named, choose one or two that sell the same things to the same buyers and file with the SEC, and say why. Compare what should be alike: margin moves, days of stock, what stock is made of, days to collect, reserves as a part of sales, growth of what customers owe. If the whole trade moved, say so, because that explains this company too. Quarter ends differ; say when they do.' },
   provenance: { name: 'Provenance', does: 'Traces who buys, who supplies, who is related to whom and who has left.', tools: [...READ, 'find_lines', 'figures', 'sum'],
     brief: 'You trace who stands behind the figures. Look at related parties (family, shared ownership, sales to and purchases from them), customers that are a large part of sales or of what is owed, suppliers the company depends on, promises made to suppliers, and people: finance chiefs, directors and auditors who left, in 8-K items 4.01, 4.02 and 5.02 and in the proxy statement. Look at controls: material weaknesses, late filings, investigations. State only what a filing says. Name a private person only where the filing names them in their role.' },
-  ultraviolet: { name: 'Ultraviolet', does: 'Compares this year’s wording with last year’s: changed policies, softened promises, vanished sentences.', tools: ['compare_wording', ...READ],
+  ultraviolet: { name: 'Ultraviolet', does: 'Compares this year’s wording with last year’s: changed policies, softened promises, vanished sentences.', tools: ["sum", 'compare_wording', ...READ],
     brief: 'You look at overpainting. Lay the newest yearly report beside the one before, and the newest quarterly report beside the same quarter a year ago. Go subject by subject: revenue recognition, inventory, estimates, receivables, related parties, controls, customers, legal matters. Report a change in wording only if it changes what the company promises, admits, measures or hides. Reordered and tidied sentences are not findings. A sentence that vanished may have moved: search for it before you say it is gone.' },
   ledger: { name: 'The ledger clerk', does: 'Tests the owner’s own spreadsheets and papers from Box.', tools: [...CASE, 'sum', 'figures'], needs: 'files',
     brief: 'You work through the owner’s private files in Box. List them, open each one and learn what it is before testing it. Run the ledger tests on lists of entries, then look at the rows behind every test that stands out, because rent, payroll and price lists explain most of them. Compare totals with the filed figures where they should agree. Say which files you did not use and why.' },
@@ -75,6 +75,6 @@ export function finishDefence({ book, findings, wanted }) {
 }
 export function hire(key, member, { bench, mind, till, settings, note, finish, cap }) {
   const all = bench.tools(), extra = settings.team?.[key]?.extra;
-  return new Agent({ mind, till, note: (kind, text) => note(key, kind, text), name: member.name, effort: settings.team?.[key]?.effort ?? 'medium', turns: 10, cap, tools: member.tools.filter((t) => all[t]).map((t) => ({ name: t, ...all[t] })), finish,
+  return new Agent({ mind, till, note: (kind, text) => note(key, kind, text), name: member.name, effort: settings.team?.[key]?.effort ?? 'medium', model: MODELS[settings.team?.[key]?.model] ?? MODELS.light, turns: 10, cap, tools: member.tools.filter((t) => all[t]).map((t) => ({ name: t, ...all[t] })), finish,
     system: `You are ${member.name}, a specialist in a studio that examines company accounts the way a conservator examines a painting. Ottoline leads the studio and has given you one part of the work. You work alone and she sees only what you hand in.\n\n${member.brief}${extra ? `\n\nThe owner adds: ${extra}` : ''}\n\n${RULES}\n\nWork quickly: ask for several things at once when they do not depend on each other, read only the passages you need, and stop when more reading would not change what you hand in. You have about eight rounds of work.` });
 }

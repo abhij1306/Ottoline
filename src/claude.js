@@ -4,7 +4,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-export const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-6';
+// The stronger model draws the conclusions. The lighter one does the reading and the talking, at half the price.
+export const MODELS = { strong: process.env.STRONG_MODEL || 'claude-opus-5-6', light: process.env.LIGHT_MODEL || 'claude-sonnet-5-6' }, MODEL = MODELS.light;
 // Dollars per million tokens: read, written to cache, read from cache, answered.
 const PRICES = { 'claude-opus-5-6': [4, 5, 0.2, 20], 'claude-sonnet-5-6': [2, 2.5, 0.1, 10] };
 export const priceOf = (u, model = MODEL) => { const p = PRICES[model] ?? PRICES['claude-opus-5-6']; return ((u.input_tokens ?? 0) * p[0] + (u.cache_creation_input_tokens ?? 0) * p[1] + (u.cache_read_input_tokens ?? 0) * p[2] + (u.output_tokens ?? 0) * p[3]) / 1e6; };
@@ -21,12 +22,12 @@ export class Purse {
 export class Mind {
   constructor({ client, purse, model = MODEL }) { Object.assign(this, { client, purse, model }); }
   static over(base, purse) { return new Mind({ client: new Anthropic({ baseURL: base, apiKey: 'added-by-the-connector', maxRetries: 3 }), purse }); }
-  async turn({ system, tools, messages, effort = 'medium' }) {
+  async turn({ system, tools, messages, effort = 'medium', model = this.model }) {
     await this.purse.check(); let r;
     for (let again = 0; ; again++) try {
       // If a safety check stops a request by mistake, another Claude model answers it instead of ending the examination.
       r = await this.client.beta.messages.stream({
-        model: this.model, max_tokens: 32_000, system, tools, messages, output_config: { effort }, thinking: { type: 'adaptive', display: 'updates' },
+        model, max_tokens: 32_000, system, tools, messages, output_config: { effort }, thinking: { type: 'adaptive', display: 'updates' },
         cache_control: { type: 'ephemeral' }, fallbacks: 'default', betas: ['server-side-fallback-2026-07-01', 'thinking-display-updates-2026-08-18'],
       }).finalMessage(); break;
     } catch (e) {
@@ -34,7 +35,7 @@ export class Mind {
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw Object.assign(new Error('Claude refused the connection. Check the Anthropic connector on Fly.io.'), { code: 'fatal' });
       if (e instanceof Anthropic.APIError || again > 1) throw new Error(`Claude could not answer: ${String(e.message).slice(0, 300)}`);
     }
-    const usd = priceOf(r.usage, this.model); await this.purse.add(usd); return { message: r, usd };
+    const usd = priceOf(r.usage, model); await this.purse.add(usd); return { message: r, usd };
   }
 }
 
@@ -51,12 +52,12 @@ const show = (r) => { if (r?.blocks) return r.blocks; const t = typeof r === 'st
 
 /** One agent at work. It thinks, picks tools, reads what comes back, and goes on until its finishing tool accepts the work. */
 export class Agent {
-  constructor({ mind, name, system, tools, finish, effort, turns = 16, cap = Infinity, till, note = () => {} }) { Object.assign(this, { mind, name, system, tools, finish, effort, turns, cap, till, note, messages: [], usd: 0 }); }
+  constructor({ mind, name, system, tools, finish, effort, model = MODEL, turns = 16, cap = Infinity, till, note = () => {} }) { Object.assign(this, { mind, name, system, tools, finish, effort, model, turns, cap, till, note, messages: [], usd: 0 }); }
   async work(task) {
     // The conversation only ever grows, so an agent sent back to its work still remembers all of it.
     this.push(task); let warned = 0; const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
     for (let n = 1; n <= this.turns + 4; n++) {
-      this.till?.check(this.cap < Infinity); this.till?.hold(1); const { message: m, usd } = await this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort }).finally(() => this.till?.hold(-1)); this.usd += usd; this.till?.add(this.name, usd);
+      this.till?.check(this.cap < Infinity); this.till?.hold(1); const { message: m, usd } = await this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort, model: this.model }).finally(() => this.till?.hold(-1)); this.usd += usd; this.till?.add(this.name, usd);
       if (m.stop_reason === 'refusal') throw new Error(`Claude declined this part of the work${m.stop_details?.explanation ? `: ${m.stop_details.explanation}` : '.'}`);
       if (m.stop_reason === 'max_tokens') throw new Error('The answer was cut off.');
       this.messages.push({ role: 'assistant', content: m.content });
