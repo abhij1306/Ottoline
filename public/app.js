@@ -95,6 +95,7 @@ function work(e) {
 // ---------- everything else she can lay out
 const allQuestions = () => { const e = S.exam, all = cases(e), mine = e.report ? all.filter((x) => e.rulings?.[x.id]?.ruling === 'Ask them') : []; return mine.length ? mine : all; };
 const LISTS = {
+  rules: () => (S.exam.tests ?? []).filter((t) => /^Rule: /.test(t.test)).map((t) => [h('b', `${t.test.slice(6).replace(/^./, (c) => c.toUpperCase())}. `), t.detail ?? t.why, ' ', t.rule ? chip(t.rule) : null]),
   dropped: () => (S.exam.report?.set_aside ?? []).map((x) => [h('b', `${S.exam.findings[x.finding]?.title}. `), told(x.why)]),
   fine: () => (S.exam.report ? Object.values(S.exam.team).flatMap((t) => t.holds ?? []).map((x) => told(x)) : (S.exam.tests ?? []).filter((t) => t.result === 'holds').map((t) => [h('b', `${TESTS[t.test] ?? t.test}. `), told(t.detail)])),
   unchecked: () => (S.exam.report ? S.exam.report.not_looked_at.map((x) => told(x)) : (S.exam.tests ?? []).filter((t) => t.result === 'could not run').map((t) => [h('b', `${TESTS[t.test] ?? t.test}. `), t.why])),
@@ -150,7 +151,7 @@ function opening(e) {
   const row = (x) => [h('b', `${TESTS[x.test] ?? x.test}. `), told(x.detail ?? x.why), x.rows?.length && L ? h('div.pays', x.rows.slice(0, 4).map((k) => L.entries.find((y) => y.k === k)).filter(Boolean).map((y) => h('button', { type: 'button', onclick: () => entry(y) }, h('b', worth({ value: y.a, unit: L.unit })), y.w || 'no name', h('small', `${y.d ? day(y.d) : 'no date'}${y.r ? `, number ${y.r}` : ''}`)))) : null];
   if (!e.report && plain.length) put1('plain', plain.length, () => h('section.read.card', h('h3', n ? 'Also worth a look' : 'Worth a look'), lines(plain.map(row))));
   put1('rest', `${e.id}|${older.length}|${e.filed?.length}|${!!S.studio.job}`, () => { const lists = [['dropped', 'dropped', 'What did you drop?'], ['fine', 'found fine', 'What did you find fine?'], ['unchecked', 'could not check', 'What could you not check?']].map(([k, t, w]) => [LISTS[k]().length, t, w]).filter(([c]) => c);
-    return her(h('p', lists.map(([c, t, w], i) => [i ? (i === lists.length - 1 ? ' and ' : ', ') : 'I ', link(`${t} ${low(COUNT[c] ?? num(c))} ${c === 1 ? 'thing' : 'things'}`, w)]), lists.length ? '. ' : '', e.report ? h('b', 'These are questions to ask, not proof of anything wrong.') : null),
+    return her(h('p', lists.map(([c, t, w], i) => [i ? (i === lists.length - 1 ? ' and ' : ', ') : 'I ', link(`${t} ${low(COUNT[c] ?? num(c))} ${c === 1 ? 'thing' : 'things'}`, w)]), lists.length ? '. ' : '', own && LISTS.rules().length ? [link(`I hold every new file against ${low(COUNT[LISTS.rules().length] ?? num(LISTS.rules().length))} ${LISTS.rules().length === 1 ? 'rule' : 'rules'} from your papers`, 'Which rules do you keep?'), '. '] : null, e.report ? h('b', 'These are questions to ask, not proof of anything wrong.') : null),
       own && e.report && !e.plain?.findings[on]?.pairs && n ? h('p', h('button', { type: 'button', disabled: !!S.studio.job, onclick: act(async () => { await ask('explain', { id: e.id }); await refresh(false); tell('I am writing it. It takes about a minute.'); }) }, 'Put this in plain words')) : null); });
   if (own && !e.report) put1('offer', `${e.status}|${!!S.studio.job}|${S.studio.left}|${S.focus ?? ''}`, () => her(e.status === 'stopped' ? h('p', `I stopped before the end. ${e.problem} What my agents found so far is kept.`) : null, approve({ what: 'examine', id: e.status === 'stopped' && Object.keys(e.findings ?? {}).length ? e.id : undefined }, true)));
   return out;
@@ -198,6 +199,7 @@ async function atOnce(words, ticker) {
   if (/^(?:show|give|draw)(?: me)? (?:the |all )?(?:numbers|figures|payments|quarters)$/i.test(w)) return show('numbers');
   if (/^(?:show me )?(?:how did you work|who did what|your work|watch you work)$/i.test(w)) return show('work');
   if (/^what did you (?:drop|leave out|set aside)$/i.test(w)) return show('dropped', n('dropped') ? 'I looked at these, and dropped them:' : 'I dropped nothing.');
+  if (/^(?:which|what|show me the) rules do you (?:keep|watch|hold)(?: .*)?$|^show me the rules$/i.test(w)) return show('rules', n('rules') ? 'I hold every new file against these. Tell me to drop one and I will.' : 'None yet. Give me a contract or a set of rules.');
   if (/^what did you find fine$|^what holds up$/i.test(w)) return show('fine', 'These hold up:'); if (/^what (?:could|did) you not (?:check|look at)$|^what couldn.t you check$/i.test(w)) return show('unchecked', 'I could not check these:');
   if (/^(?:give me |show me )?(?:every|all(?: the)?|the) questions?(?: to ask)?$/i.test(w)) return show('questions', 'You can send these as they are:'); if (/^(?:open |show )?(?:the |your )?settings$/i.test(w) && S.studio.owner) { toSettings(); return 'gone'; }
   if ((m = /^(?:show |open )?(?:me )?finding (\d+)$/i.exec(w)) && cases(e)[m[1] - 1]) { choose(cases(e)[m[1] - 1].id); return 'gone'; }

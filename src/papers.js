@@ -19,6 +19,7 @@ const where = (f, n) => (f.pages.length > 1 ? `${f.name}, page ${n}` : f.name);
 
 /** Enters exact words from a paper. If they stand on another page, the page is put right. */
 export function quotePaper(f, { page = 1, words, label, value, unit }, book) {
+  label = String(label).replace(/^(?:the )?rules? (?:that|about|on|for)?\s*/i, '');
   const base = { url: `https://app.box.com/file/${f.id}`, ...(value === undefined || value === null ? {} : { value, unit }) };
   if (!f.pages) return { id: book.add('B', { ...base, key: `${f.id}|${page}|${words}|${label}`, label: `${f.name}, page ${page}: ${label}`, text: words, how: 'read by eye, because this file is a scan with no words in it that code can check' }).id, note: 'This file is a scan, so these words could not be checked by code. They are marked as read by eye.' };
   if (words.split(/\s+/).length > 90) throw new Error('That is too long. Quote only the part that states the rule.');
