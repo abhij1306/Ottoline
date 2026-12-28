@@ -56,11 +56,13 @@ const show = (r) => { if (r?.blocks) return r.blocks; const t = typeof r === 'st
 
 /** One agent at work. It thinks, picks tools, reads what comes back, and goes on until its finishing tool accepts the work. */
 export class Agent {
-  constructor({ mind, name, system, tools, finish, effort, model = MODEL, turns = 16, cap = Infinity, till, note = () => {} }) { Object.assign(this, { mind, name, system, tools, finish, effort, model, turns, cap, till, note, messages: [], usd: 0 }); }
+  constructor({ mind, name, system, tools, finish, effort, model = MODEL, turns = 16, cap = Infinity, till, note = () => {}, hear = () => null }) { Object.assign(this, { mind, name, system, tools, finish, effort, model, turns, cap, till, note, hear, messages: [], usd: 0 }); }
   async work(task) {
     // The conversation only ever grows, so an agent sent back to its work still remembers all of it.
     this.push(task); let warned = 0; const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
     for (let n = 1; n <= this.turns + 4; n++) {
+      // Whatever the owner said in the meantime is read before the next step.
+      const heard = this.hear(); if (heard) this.push(heard);
       this.till?.check(this.cap < Infinity); this.till?.hold(1); const { message: m, usd } = await this.mind.turn({ system: this.system, tools: defs, messages: this.messages, effort: this.effort, model: this.model }).finally(() => this.till?.hold(-1)); this.usd += usd; this.till?.add(this.name, usd);
       if (m.stop_reason === 'refusal') throw new Error(`Claude declined this part of the work${m.stop_details?.explanation ? `: ${m.stop_details.explanation}` : '.'}`);
       if (m.stop_reason === 'max_tokens') throw new Error('The answer was cut off.');

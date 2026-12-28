@@ -13,7 +13,17 @@ Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.de
 5. **Sets two things side by side.** Every finding is shown as the two figures or two real quotations that do not fit, one on each side of the page.
 6. **Writes the answer in everyday words**, with the full working behind it. She also lists what she checked and found fine, and what she could not check. The report and its evidence go to your Box.
 
-You can talk to her, tell her how to work, and decide what to do with each finding. She remembers your decisions next time.
+## How you work with her
+
+Her whole workspace is one conversation. You hand her a company, a file or a question, and she lays findings, figures and her agents' work in front of you.
+
+- **She says what she is chasing and why**, before each agent leaves. When something surprises her she follows it and tells you. When a worry turns out to be ordinary she drops it, and keeps a list of what she dropped.
+- **Interrupt her.** What you say during an examination reaches her before her next step.
+- **Challenge a finding, or give her a new document.** She looks again, alone or with a specialist, and records whether the finding stands, changes or is withdrawn. She remembers that at the next examination.
+- **Ask for anything a button does**: a comparison with a rival, the figures by quarter, a new specialist, a setting.
+- **She asks first.** A full examination, a daily check or a higher spending limit is only a proposal until you press the button.
+
+Requests that need no judgement, such as "compare with Dell" or "show me the numbers", are met by code at once, without AI.
 
 | Specialist | What it does |
 |---|---|
@@ -39,6 +49,10 @@ Each check says how unusual it is. `scripts/survey.js` runs all of them on a sam
 
 Ottoline starts a full examination from these results, so her agents spend their time on why.
 
+## Beside a rival
+
+"Compare with Dell" sets two companies side by side on eight measures that mean the same for both, such as days to get paid and cash for each dollar of profit. The widest gap comes first. "Compare with a year ago" does the same with the company's own past. Code works out every figure, and rivals are offered from the SEC's own lines of business (`scripts/trades.js`).
+
 ## Private books
 
 She doesn't only read listed companies. Put bank exports, purchase ledgers and contracts in a Box folder, and she shows every payment as a dot on a chart. Her first set was real, the UK Ministry of Justice's published list of payments over £25,000. Code read all 1,177 lines in three files and she asked about five invoices to one supplier that appear twice on the same day, for the same sums, under new numbers. It may be a simple reposting. It is worth £5.17 million to find out.
@@ -47,7 +61,7 @@ Visitors can test a list of their own without an account. It is tested in memory
 
 ## Settings
 
-Switch any specialist off, give it extra instructions, or write a new one.
+Switch any specialist off, give it extra instructions, or write a new one. You can also ask her to do it.
 
 ## Why you can trust the numbers
 

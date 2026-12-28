@@ -36,8 +36,10 @@ export class Box {
     if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64') }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', text: textOf(buf) };
     throw new Error(`I can read spreadsheets (.xlsx, .csv), PDFs and text, but not .${kind} files.`);
   }
-  async file(company, name, data, type) {
-    const { reports } = await this.drawers(company), title = safe(name), old = (await this.items(reports)).find((i) => i.type === 'file' && i.name === title), form = new FormData();
+  /** A file from the owner goes with the case files. */
+  give(company, name, data) { return this.file(company, name, data, 'application/octet-stream', 'cases'); }
+  async file(company, name, data, type, drawer = 'reports') {
+    const reports = (await this.drawers(company))[drawer], title = safe(name), old = (await this.items(reports)).find((i) => i.type === 'file' && i.name === title), form = new FormData();
     form.append('attributes', JSON.stringify(old ? { name: title } : { name: title, parent: { id: reports } })); form.append('file', new Blob([data], { type }), title);
     const r = await (await this.ask(`/upload/files/${old ? `${old.id}/` : ''}content`, { method: 'POST', body: form })).json(); return { id: r.entries[0].id, name: title, url: `https://app.box.com/file/${r.entries[0].id}` };
   }

@@ -46,7 +46,7 @@ export class Sec {
   async company(cik, fresh = 6 * HOUR) {
     const s = JSON.parse(await this.fetch(`https://data.sec.gov/submissions/CIK${pad(cik)}.json`, fresh)), r = s.filings.recent;
     return {
-      cik: pad(cik), name: s.name, ticker: s.tickers?.[0] ?? '', trade: s.sicDescription, yearEnd: s.fiscalYearEnd,
+      cik: pad(cik), name: s.name, ticker: s.tickers?.[0] ?? '', trade: s.sicDescription, sic: s.sic, yearEnd: s.fiscalYearEnd,
       filings: r.form.map((form, i) => ({
         id: r.accessionNumber[i], form, filed: r.filingDate[i], period: r.reportDate[i], items: r.items[i],
         url: `https://www.sec.gov/Archives/edgar/data/${+cik}/${r.accessionNumber[i].replaceAll('-', '')}/${r.primaryDocument[i]}`,

@@ -8,7 +8,7 @@ import { dropped } from './src/ledger.js';
 import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const squeeze = promisify(gzip);
@@ -25,9 +25,11 @@ const DO = {
   rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), explain: ({ id }) => studio.explain(id), open: ({ cik, open }) => studio.show(cik, open), porter: ({ daily }) => studio.porter(daily === true), schedule: (v) => studio.schedule(v),
 };
 let drops = { hour: 0, n: 0 };
+/** Reads a file sent as the body of a request. */
+const fileOf = async (req, most) => { const parts = []; let n = 0; for await (const c of req) { if ((n += c.length) > most * 1e6) throw new Error(`That file is over ${most} MB.`); parts.push(c); } return Buffer.concat(parts); };
 async function drop(req, q) {
   const hour = Math.floor(Date.now() / 36e5); if (drops.hour !== hour) drops = { hour, n: 0 }; if (++drops.n > 120) throw new Error('Many people are dropping files just now. Try again in an hour.');
-  const parts = []; let n = 0; for await (const c of req) { if ((n += c.length) > 5e6) throw new Error('That file is over 5 MB.'); parts.push(c); } const unit = q.get('unit'); return dropped(q.get('name') || 'list.csv', Buffer.concat(parts), ['USD', 'GBP', 'EUR', 'INR'].includes(unit) ? unit : 'amount');
+  const data = await fileOf(req, 5), unit = q.get('unit'); return dropped(q.get('name') || 'list.csv', data, ['USD', 'GBP', 'EUR', 'INR'].includes(unit) ? unit : 'amount');
 }
 const door = (owner) => createServer(async (req, res) => {
   try {
@@ -38,12 +40,16 @@ const door = (owner) => createServer(async (req, res) => {
       if (pathname === '/api/exam') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' });
         const { book, log = [], ...rest } = e, from = Math.max(0, +q.get('from') || 0); if (owner) return send(res, 200, { ...rest, book, log: log.slice(from), logged: log.length });
         // Visitors see the examination, but not the owner's rulings, Box files or costs.
-        const { rulings, filed, box_problem, spent, focus, settings, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who)) }), logged: log.length }); }
+        const { rulings, filed, box_problem, spent, focus, settings, notes, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log: log.filter((l) => l.kind !== 'hears') } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who) && l.kind !== 'hears') }), logged: log.length }); }
       if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner));
+      if (pathname === '/api/beside') return send(res, 200, await studio.beside(q.get('cik'), q.get('rival') ?? '', owner));
+      if (pathname === '/api/rivals') return send(res, 200, await studio.rivals(q.get('cik')));
       if (pathname === '/api/find') return send(res, 200, (await studio.sec.lookUp((q.get('words') ?? '').slice(0, 60))).slice(0, 6));
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
       if (pathname === '/health') return send(res, 200, { ok: true });
     } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await drop(req, q));
+    } else if (req.method === 'POST' && owner && pathname === '/api/give') {
+      if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await studio.give(q.get('cik'), q.get('name') || 'file.txt', await fileOf(req, 20)));
     } else if (req.method === 'POST' && pathname === '/api/ask') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
       const { id, words, chat } = await bodyOf(req); return send(res, 200, await studio.guest(id, words, chat));
