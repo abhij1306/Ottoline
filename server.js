@@ -1,6 +1,9 @@
 // Two doors. The owner's door does everything and stays private on Fly.io. The visitors' door only shows what the owner opened.
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { dropped } from './src/ledger.js';
 import { Studio } from './src/studio.js';
 
@@ -8,7 +11,13 @@ const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR 
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
-const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { ...HEADERS, 'content-type': `${type}; charset=utf-8`, 'cache-control': type.startsWith('font') ? 'max-age=604800' : 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+const squeeze = promisify(gzip);
+/** Answers are packed small, and a page that already holds the same answer is told so. */
+async function send(res, code, body, type = 'application/json') {
+  let out = Buffer.from(type === 'application/json' ? JSON.stringify(body) : body); const { ['accept-encoding']: takes = '', ['if-none-match']: holds } = res.req.headers, font = type.startsWith('font'), tag = `"${createHash('sha1').update(out).digest('base64url')}"`, head = { ...HEADERS, 'content-type': `${type}; charset=utf-8`, 'cache-control': font ? 'max-age=604800' : 'no-cache, private', etag: tag, vary: 'accept-encoding' };
+  if (code === 200 && holds === tag) { res.writeHead(304, head); return res.end(); }
+  if (out.length > 1200 && !font && /gzip/.test(takes)) { out = await squeeze(out); head['content-encoding'] = 'gzip'; } res.writeHead(code, { ...head, 'content-length': out.length }); res.end(out);
+}
 const bodyOf = async (req) => { let s = ''; for await (const c of req) if ((s += c).length > 100_000) throw new Error('That is too long.'); return JSON.parse(s || '{}'); };
 
 const DO = {
@@ -31,6 +40,7 @@ const door = (owner) => createServer(async (req, res) => {
         // Visitors see the examination, but not the owner's rulings, Box files or costs.
         const { rulings, filed, box_problem, spent, focus, settings, ...open } = rest; return send(res, 200, { ...open, ...(rest.company.own ? { book: Object.fromEntries(Object.entries(book).map(([k, { url, ...v }]) => [k, v])), log } : { book: Object.fromEntries(Object.entries(book).filter(([k]) => k[0] !== 'B')), log: log.filter((l) => !PRIVATE_WORK.includes(l.who)) }), logged: log.length }); }
       if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner));
+      if (pathname === '/api/find') return send(res, 200, (await studio.sec.lookUp((q.get('words') ?? '').slice(0, 60))).slice(0, 6));
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.onShow(e.id)) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
       if (pathname === '/health') return send(res, 200, { ok: true });
     } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await drop(req, q));
@@ -43,6 +53,6 @@ const door = (owner) => createServer(async (req, res) => {
       return send(res, 200, (await DO[pathname.slice(5)](await bodyOf(req))) ?? { ok: true });
     }
     send(res, 404, { error: 'There is nothing here.' });
-  } catch (e) { send(res, 400, { error: e.message }); }
+  } catch (e) { send(res, 400, { error: e.message.replace(/^The SEC answered (\d+) for .*/, 'The SEC’s website did not give an answer just now ($1). It usually works again within a minute.') }); }
 });
 door(true).listen(OWNER); door(false).listen(VISITOR); console.log(`Owner on ${OWNER}, visitors on ${VISITOR}`);

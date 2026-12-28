@@ -1,0 +1,86 @@
+{
+ "made": "2026-12-28",
+ "companies": 150,
+ "tests": {
+  "Profit and cash": {
+   "ran": 113,
+   "odd": 5
+  },
+  "Unpaid customer bills": {
+   "ran": 96,
+   "odd": 7
+  },
+  "Unsold stock": {
+   "ran": 70,
+   "odd": 4
+  },
+  "Profit on each sale": {
+   "ran": 83,
+   "odd": 10
+  },
+  "A cost that became a gain": {
+   "ran": 149,
+   "odd": 14
+  },
+  "A year in one quarter": {
+   "ran": 147,
+   "odd": 12
+  },
+  "Tax rate": {
+   "ran": 138,
+   "odd": 8
+  },
+  "Paying suppliers later": {
+   "ran": 71,
+   "odd": 4
+  },
+  "Wear and tear": {
+   "ran": 99,
+   "odd": 1
+  },
+  "Debt due soon": {
+   "ran": 72,
+   "odd": 5
+  },
+  "Customers paying ahead": {
+   "ran": 59,
+   "odd": 2
+  },
+  "Money given to shareholders": {
+   "ran": 68,
+   "odd": 4
+  },
+  "Profit from outside the business": {
+   "ran": 101,
+   "odd": 5
+  },
+  "The sums agree": {
+   "ran": 78,
+   "odd": 0
+  },
+  "Figures changed later": {
+   "ran": 150,
+   "odd": 23
+  },
+  "Accounts withdrawn": {
+   "ran": 150,
+   "odd": 2
+  },
+  "A new auditor": {
+   "ran": 150,
+   "odd": 9
+  },
+  "A late report": {
+   "ran": 150,
+   "odd": 5
+  },
+  "More shares": {
+   "ran": 94,
+   "odd": 9
+  },
+  "Promised to suppliers": {
+   "ran": 4,
+   "odd": 2
+  }
+ }
+}

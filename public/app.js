@@ -8,8 +8,15 @@ function h(spec, ...rest) {
 }
 const s = (tag, a, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); e.append(...kids.filter((k) => k !== null)); return e; };
 const put = (at, ...kids) => { at.replaceChildren(...kids.flat(3).filter((k) => k !== null && k !== undefined && k !== false)); return at; };
-const ask = async (path, body) => { const r = await fetch(`/api/${path}`, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({ error: 'The studio did not answer.' })); if (!r.ok) throw new Error(j.error); return j; };
-let timer; const tell = (t) => { const n = $('#notice'); n.textContent = t; n.hidden = false; clearTimeout(timer); timer = setTimeout(() => (n.hidden = true), 6000); };
+/** A Sprite that was asleep can take a moment to answer, so a question that changes nothing is asked again. */
+const reach = async (url, init) => {
+  for (let i = 1; ; i++) {
+    const last = init.method || i > 3; let r = null; try { r = await fetch(url, init); } catch { if (last) throw new Error('Ottoline can’t be reached. Check your connection.'); }
+    if (r && (last || ![502, 503, 504].includes(r.status))) return r; await new Promise((go) => setTimeout(go, 600 * i));
+  }
+};
+const ask = async (path, body) => { const r = await reach(`/api/${path}`, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({ error: 'The studio did not answer.' })); if (!r.ok) throw new Error(j.error); return j; };
+let timer; const tell = (t) => { const n = $('#notice'); ($('dialog[open]') ?? document.body).append(n); n.textContent = t; n.hidden = false; clearTimeout(timer); timer = setTimeout(() => (n.hidden = true), 6000); };
 const act = (fn) => async (ev) => { const b = ev?.currentTarget; if (b instanceof HTMLButtonElement) b.disabled = true; try { await fn(ev); } catch (e) { tell(e.message); } finally { if (b instanceof HTMLButtonElement) b.disabled = false; } };
 
 const month = (d) => new Date(d).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }), day = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -17,7 +24,7 @@ const num = (x, d = 0) => x.toLocaleString('en-US', { minimumFractionDigits: d, 
 const MARK = { USD: '$', GBP: '£', EUR: '€', INR: '₹' };
 /** A value in words, as large as it needs to be. */
 function worth(e) {
-  if (typeof e.value !== 'number') return `“${e.text}”`; const v = e.value, a = Math.abs(v), u = e.unit;
+  if (typeof e.value !== 'number') return e.note ? e.text : `“${e.text}”`; const v = e.value, a = Math.abs(v), u = e.unit;
   if (MARK[u]) return `${sign(v)}${MARK[u]}${a >= 1e9 ? `${num(a / 1e9, a < 1e11 ? 2 : 0)} billion` : a >= 1e6 ? `${num(a / 1e6, a < 1e8 ? 1 : 0)} million` : num(a, a < 100 && a % 1 ? 2 : 0)}`;
   if (u === '%') return `${sign(v)}${num(a, 1)}%`; return `${sign(v)}${num(a, a % 1 ? (a < 1 ? 3 : 1) : 0)}${['amount', 'count', 'pure'].includes(u) ? '' : ` ${u}`}`;
 }
@@ -50,9 +57,9 @@ function slip(id, from) {
   const tree = (id) => {
     const e = B[id]; if (!e) return h('p.gone', `${id} is not on show here.`); const filings = (e.from ?? []).filter((x) => typeof x === 'object'), parts = (e.from ?? []).filter((x) => typeof x === 'string');
     return h('div.leaf', h('p.what', h('b', id), ' ', e.label), h('p.worth', worth(e)), e.text && typeof e.value === 'number' ? h('blockquote', e.text) : null,
-      h('p.how', id[0] === 'S' ? ['Worked out by code: ', h('code', e.how)] : filings.length > 1 ? [`Not printed anywhere. ${e.how[0].toUpperCase()}${e.how.slice(1)}.`] : id[0] === 'Q' ? `Exact words, ${e.how}` : `${e.how[0].toUpperCase()}${e.how.slice(1)}`, e.cell ? `, cell ${e.cell.split('!').at(-1)}` : ''),
+      h('p.how', id[0] === 'S' ? ['Worked out by code: ', h('code', e.how)] : filings.length > 1 ? [`Not printed anywhere. ${e.how[0].toUpperCase()}${e.how.slice(1)}.`] : id[0] === 'Q' && !e.note ? `Exact words, ${e.how}` : `${e.how[0].toUpperCase()}${e.how.slice(1)}`, e.cell ? `, cell ${e.cell.split('!').at(-1)}` : ''),
       filings.length ? h('ul.from', filings.map((f) => h('li', h('a', { href: f.url, target: '_blank', rel: 'noreferrer' }, `${f.form} filed ${day(f.filed)}`), h('small', `${f.start ? `${day(f.start)} to ` : ''}${day(f.end)} · ${f.concept}`)))) : null,
-      e.url ? h('p', h('a', { href: e.url, target: '_blank', rel: 'noreferrer' }, id[0] === 'B' ? 'Open the file in Box' : e.outside ? 'Open the page at these words' : 'Open the filing at these words')) : null,
+      e.url ? h('p', h('a', { href: e.url, target: '_blank', rel: 'noreferrer' }, id[0] === 'B' ? 'Open the file in Box' : e.note ? 'Open the filing' : e.outside ? 'Open the page at these words' : 'Open the filing at these words')) : null,
       parts.length && depth++ < 14 ? h('div.under-it', h('small', 'Built from'), parts.map(tree)) : null);
   };
   put($('#slip-body'), tree(id)); if (!d.open) d.showModal(); d.scrollTop = 0;
@@ -92,7 +99,7 @@ function canvas() {
 }
 
 // ---------- the owner's own books: every entry is a dab of paint
-const TESTS = { 'Same day, same sum, new number': 'Possible repeats', 'Entered twice': 'Same invoice twice', 'One invoice, written two ways': 'Invoice written two ways', 'Round sums': 'Round amounts', 'A few carry the total': 'The biggest few', 'Just under the limit': 'Just under a limit', 'Weekend entries': 'Weekend payments', 'The last days of the period': 'Last days of the period', 'First digits': 'Digit pattern', 'The total adds up': 'Total adds up', 'Repainted figures': 'Figures changed later' };
+const TESTS = { 'Same day, same sum, new number': 'Possible repeats', 'Entered twice': 'Same invoice twice', 'One invoice, written two ways': 'Invoice written two ways', 'Round sums': 'Round amounts', 'A few carry the total': 'The biggest few', 'Just under the limit': 'Just under a limit', 'Weekend entries': 'Weekend payments', 'The last days of the period': 'Last days of the period', 'First digits': 'Digit pattern', 'The total adds up': 'Total adds up', 'Repainted figures': 'Figures changed later', 'Just beating forecasts': 'Just beating forecasts' };
 function dabs() {
   const L = S.exam.ledger, papers = S.exam.papers ?? [], c = here(), own = S.studio.owner;
   const folder = own && c ? h('p.start', boxDoor('Open the files in Box'), h('button', { type: 'button', onclick: act(async () => { S.id = null; await refresh(true); tell('Checked the folder.'); }) }, 'Check the folder for new files')) : null;
@@ -135,7 +142,8 @@ function chart(c) {
 
 // ---------- what she found: two sides set against each other
 const DECIDE = { 'Ask them': 'I’ll ask them', Explained: 'It’s explained', 'Keep watching': 'Keep an eye on it', 'Not important': 'Not important' };
-const title = (c) => c.name.replace(/,? (Inc|Corp|Corporation|Ltd|PLC)\.?$/i, '');
+/** The SEC writes many names in capitals. */
+const title = (c) => (/[a-z]/.test(c.name ?? '') ? c.name : (c.name ?? '').replace(/[A-Z']{2,}/g, (w) => (w.length < 4 && !/^(INC|CO|THE|AND|OF|NEW|LTD|OIL|GAS|AIR|SUN|ONE)$/.test(w) ? w : w[0] + w.slice(1).toLowerCase())).replace(/\b(And|Of|The)\b/g, (w, _, i) => (i ? w.toLowerCase() : w)).replace(/ \/[A-Z]{2,3}\/?$/i, '')).replace(/,? (Inc|Corp|Corporation|Ltd|PLC)\.?$/i, '');
 const choose = (id) => { S.view = 'findings'; S.finding = id; S.deep = null; draw(); scrollTo(0, 0); };
 const copy = (text, words = 'Copied.') => act(async () => { await navigator.clipboard.writeText(text); tell(words); });
 /** A sentence cut in two near its middle, for reports written before the halves were chosen. */
@@ -145,7 +153,7 @@ const hero = (a, b, sub = [], ...rows) => { const long = a.length > 30 || b.leng
 const shown = (e) => (S.exam.company.own && MARK[e.unit] && Math.abs(e.value) < 1e8 ? `${sign(e.value)}${MARK[e.unit]}${num(Math.abs(e.value), e.value % 1 ? 2 : 0)}` : worth(e));
 function pairs(list) {
   const B = book(), rows = list.map((x) => ({ ...x, a: B[x.left], b: B[x.right] })).filter((x) => x.a && x.b), figure = (e) => typeof e.value === 'number', bars = rows.filter((x) => figure(x.a) && figure(x.b) && x.a.unit === x.b.unit), most = {}; for (const x of bars) most[x.a.unit] = Math.max(most[x.a.unit] ?? 0, Math.abs(x.a.value), Math.abs(x.b.value));
-  const half = (e, is, side, drawn) => h('button', { type: 'button', class: `${side} ${figure(e) ? 'num' : 'say'}`, 'aria-label': `${is}: ${figure(e) ? shown(e) : e.text}. See where this came from`, onclick: () => slip(e.id) }, drawn ? h('i', { style: `--w:${Math.max(1.2, (Math.abs(e.value) / most[e.unit]) * 100).toFixed(1)}%` }) : null, figure(e) ? [h('strong', shown(e)), h('small', is)] : [h('small', is), h('q', e.text.length > 230 ? `${e.text.slice(0, 220).replace(/\s\S*$/, '')} …` : e.text.replace(/\s*\|\s*/g, ' '))]);
+  const half = (e, is, side, drawn) => h('button', { type: 'button', class: `${side} ${figure(e) ? 'num' : 'say'}`, 'aria-label': `${is}: ${figure(e) ? shown(e) : e.text}. See where this came from`, onclick: () => slip(e.id) }, drawn ? h('i', { style: `--w:${Math.max(1.2, (Math.abs(e.value) / most[e.unit]) * 100).toFixed(1)}%` }) : null, figure(e) ? [h('strong', shown(e)), h('small', is)] : [h('small', is), h(e.note ? 'span.say-it' : 'q', e.text.length > 230 ? `${e.text.slice(0, 220).replace(/\s\S*$/, '')} …` : e.text.replace(/\s*\|\s*/g, ' '))]);
   return rows.map((x) => { const drawn = bars.includes(x); return h('div.pair', half(x.a, x.left_is, 'l', drawn), half(x.b, x.right_is, 'r', drawn)); });
 }
 function finding(k, e) {
@@ -166,18 +174,30 @@ function report() {
 }
 /** Anyone may try to get a wrong number past the check that every finding went through. */
 const checker = (f) => { const t = h('textarea', { rows: 5, maxlength: 1500, 'aria-label': 'The finding, to change' }, bare(f.says)), out = h('p.verdict', { role: 'status' }); return h('details', h('summary', 'Try to get a wrong number past her'), t, h('button', { type: 'button', onclick: act(async () => { const { bad } = await ask(`check?id=${S.exam.id}&finding=${f.id}&text=${encodeURIComponent(t.value)}`); out.textContent = bad.length ? `Refused. Nothing in the evidence supports ${bad.join(', ')}.` : 'Passed. Every number matches the evidence.'; out.className = `verdict ${bad.length ? 'no' : 'yes'}`; }) }, 'Check it'), out); };
-/** Before she has examined a company there are only the quick checks, which run without AI. */
+/** Before she has examined a company there are the quick checks, which run in seconds without AI. Each one that names its two sides is shown as a finding. */
+const rare = (t) => (t.usual ? t.usual.odd / t.usual.ran : 0.5), quick = (e) => (e?.report ? [] : (e?.tests ?? []).filter((t) => t.result === 'stands out' && t.sides).sort((a, b) => rare(a) - rare(b)));
+/** What the numbered circles stand for: findings of a full examination, or quick checks that stand out. */
+const cases = (e) => (e?.report ? e.report.keep.map((k) => ({ id: k.finding, title: e.plain?.findings[k.finding]?.headline ?? e.findings[k.finding].title })) : quick(e).map((t) => ({ id: t.test, title: `${t.sides.first} ${t.sides.second}`, small: often(t) })));
+const often = (t) => (t.usual ? `${t.usual.odd ? `${t.usual.odd} in ${t.usual.ran}` : `None of ${t.usual.ran}`} companies` : '');
 function tests(e) {
-  const mine = S.studio.owner && here(), t = e.tests ?? [], odd = t.filter((x) => x.result === 'stands out'), fine = t.filter((x) => x.result === 'holds'), no = t.filter((x) => x.result === 'could not run'), L = e.ledger, own = e.company?.own;
-  const pays = (x) => (L && x.rows?.length ? h('div.pays', x.rows.slice(0, 4).map((k) => L.entries.find((y) => y.k === k)).filter(Boolean).map((y) => h('button', { type: 'button', onclick: () => entry(y) }, h('b', worth({ value: y.a, unit: L.unit })), y.w || 'no name', h('small', `${y.d ? day(y.d) : 'no date'}${y.r ? `, number ${y.r}` : ''}`)))) : null), row = (x) => h('li', h('b', TESTS[x.test] ?? x.test), x.detail ?? x.why, ' ', (x.figures ?? []).slice(0, 4).map((id) => chip(id)), pays(x));
-  if (own && !t.length) return [hero(title(e.company), 'is waiting for its files'), h('section.read', h('p.what', e.papers?.length ? `In the folder: ${e.papers.map((p) => p.name).join(', ')}. Ottoline can read these, but found no list of payments.` : 'Put payments, invoices or contracts in the Box folder, as spreadsheets, PDFs or text.'), mine ? h('p.start', boxDoor('Open the Box folder', '.go'), h('button', { type: 'button', onclick: act(async () => { S.id = null; await refresh(true); }) }, 'I’ve added them')) : null, mine && e.papers?.length ? startForm(e) : null)];
-  return [hero(title(e.company).split(', payments')[0], odd.length ? `${odd.length} quick check${odd.length === 1 ? '' : 's'} stand${odd.length === 1 ? 's' : ''} out` : 'passed every quick check'), h('section.checks', h('div.l', h('p.sub', { style: 'text-align:right;padding:0 14px;font-weight:600' }, `Fine (${fine.length})`), h('ul', fine.map(row))), h('div.r', h('p.sub', { style: 'padding:0 14px;font-weight:600' }, `Worth a look (${odd.length}) `, q('These checks run in seconds and without AI. They show where to look, not what it means.')), h('ul', odd.map(row)))),
-    h('section.read', e.status === 'stopped' && mine ? h('p.what', `Her examination stopped before the end. ${e.problem} What her agents found so far is kept.`) : null, mine ? startForm(e) : null, no.length ? h('details', h('summary', `Could not be checked (${no.length})`), h('ul', no.map(row))) : null)];
+  const mine = S.studio.owner && here(), t = e.tests ?? [], odd = quick(e), plain = t.filter((x) => x.result === 'stands out' && !x.sides), fine = t.filter((x) => x.result === 'holds'), no = t.filter((x) => x.result === 'could not run'), L = e.ledger, own = e.company?.own, name = title(e.company ?? {}).split(', payments')[0];
+  const pays = (x) => (L && x.rows?.length ? h('div.pays', x.rows.slice(0, 4).map((k) => L.entries.find((y) => y.k === k)).filter(Boolean).map((y) => h('button', { type: 'button', onclick: () => entry(y) }, h('b', worth({ value: y.a, unit: L.unit })), y.w || 'no name', h('small', `${y.d ? day(y.d) : 'no date'}${y.r ? `, number ${y.r}` : ''}`)))) : null), row = (x) => h('li', h('b', TESTS[x.test] ?? x.test), told(x.detail ?? x.why), ' ', L ? null : (x.figures ?? []).slice(0, 4).map((id) => chip(id)), pays(x));
+  if (own && !t.length) return [hero(name, 'is waiting for its files'), h('section.read', h('p.what', e.papers?.length ? `In the folder: ${e.papers.map((p) => p.name).join(', ')}. Ottoline can read these, but found no list of payments.` : 'Put payments, invoices or contracts in the Box folder, as spreadsheets, PDFs or text.'), mine ? h('p.start', boxDoor('Open the Box folder', '.go'), h('button', { type: 'button', onclick: act(async () => { S.id = null; await refresh(true); }) }, 'I’ve added them')) : null, mine && e.papers?.length ? startForm(e) : null)];
+  const f = odd.find((x) => x.test === S.finding) ?? odd[0], p = f?.sides, asks = odd.map((x, i) => `${i + 1}. ${x.sides.question}`).join('\n\n');
+  return [p ? [hero(p.first, p.second, [p.left, p.right], pairs(p.pairs)), h('section.read', h('p.what', p.what, f.usual ? [' ', h('b', f.usual.odd ? `Only ${f.usual.odd} of ${f.usual.ran} other companies show this.` : `None of ${f.usual.ran} other companies shows this.`), q('The same check was run on a sample of US companies of all sizes. The rarer it is, the more it is worth asking about.')] : null), h('div.three', h('div', h('h3', 'Why it matters'), h('p', p.matters)), h('div', h('h3', 'It may be innocent'), h('p', p.innocent)), h('div', h('h3', 'What to ask'), h('p', p.question))),
+      h('div.acts', h('button.go', { type: 'button', onclick: copy(p.question, 'The question is copied.') }, 'Copy the question')), h('details', h('summary', 'How this was worked out'), h('div.deep', h('p', f.asks), h('p', f.detail), f.figures?.length ? h('ul', f.figures.map((id) => book()[id]).filter(Boolean).map((x) => h('li', `${x.label}: ${worth(x)} `, chip(x.id)))) : null)))]
+    : [hero(name, plain.length ? 'has something worth a look' : 'passed every quick check')],
+    h('section.all', h('h2', odd.length ? `${odd.length === 1 ? 'One thing' : `${odd.length} things`} worth asking about ${name}` : 'Nothing here needs a question'), h('p.meta', L ? `${num(L.rows)} payments read, ${worth({ value: L.total, unit: L.unit })}` : `${t.length - no.length} checks on figures filed up to ${e.easel ? month(e.easel.ends.at(-1)) : 'now'}`, h('b', 'Done by code in seconds, without AI')),
+      odd.length ? h('ol.items', cases(e).map((x, i) => h('li', h('button', { type: 'button', 'aria-current': String(x.id === f.test), onclick: () => choose(x.id) }, h('b', i + 1), x.title, h('small', x.small))))) : null,
+      e.status === 'stopped' && mine ? h('p.meta', `Her examination stopped before the end. ${e.problem} What her agents found so far is kept.`) : null,
+      mine ? h('div', h('h4', 'Send her agents to find out why'), startForm(e)) : null, h('p.start', odd.length > 1 ? h('button', { type: 'button', onclick: copy(asks, 'The questions are copied.') }, `Copy all ${odd.length} questions`) : null, h('button', { type: 'button', onclick: elsewhere }, 'Check another company')),
+      h('div.rest', plain.length ? h('details', { open: !odd.length }, h('summary', `Also worth a look (${plain.length})`), h('ul', plain.map(row))) : null, fine.length ? h('details', { open: !odd.length && !plain.length }, h('summary', `Checked and found fine (${fine.length})`), h('ul', fine.map(row))) : null, no.length ? h('details', h('summary', `Could not be checked (${no.length})`), h('ul', no.map(row))) : null))];
 }
 const boxDoor = (label, cls = '') => h(`button${cls}`, { type: 'button', onclick: act(async () => { const w = open('about:blank'), { url } = await ask('drawer', { cik: here().cik }); if (w) w.location = url; else location.href = url; }) }, label);
 function startForm(e) {
   const c = here(), busy = S.studio.job, i = h('input', { placeholder: 'Anything she should look at first? (optional)', 'aria-label': 'What to look at first', maxlength: 600 }), go = (id) => act(async () => { const r = await ask('examine', { cik: c.cik, focus: i.value, id }); S.view = 'studio'; S.id = r.id; await refresh(true); scrollTo(0, 0); });
-  return h('span.start', i, h('button.go', { type: 'button', disabled: !!busy, onclick: go() }, busy ? 'She is busy' : e?.report ? 'Examine it again' : 'Examine it'), e?.status === 'stopped' && Object.keys(e.findings ?? {}).length ? h('button', { type: 'button', disabled: !!busy, onclick: go(e.id) }, 'Carry on from where she stopped') : null, q(`About 5 to 10 minutes. Usually $2 to $4 of AI, and never over $${S.studio.settings.limit}.`));
+  const left = S.studio.left ?? 99; if (left < 1 && !busy) return h('p', h('b', 'Today’s AI allowance is used up. '), `It opens again at ${new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. The quick checks still work.`);
+  return h('span.start', i, h('button.go', { type: 'button', disabled: !!busy, onclick: go() }, busy ? 'She is busy' : e?.report ? 'Examine it again' : 'Examine it'), e?.status === 'stopped' && Object.keys(e.findings ?? {}).length ? h('button', { type: 'button', disabled: !!busy, onclick: go(e.id) }, 'Carry on from where she stopped') : null, q(`About 5 to 10 minutes. Usually $2 to $4 of AI, and never over $${Math.min(S.studio.settings.limit, Math.floor(left * 10) / 10)}.`));
 }
 /** The date of the report, and the older ones behind it. */
 const dated = (e) => { const all = S.look ? [] : S.studio.exams.filter((x) => x.cik === S.cik), at = (x) => new Date(x).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); return all.length > 1 ? h('select', { 'aria-label': 'Which report', onchange: (ev) => go({ id: ev.target.value }) }, all.map((x) => h('option', { value: x.id, selected: x.id === e.id }, `Report of ${at(x.started)}${x.status === 'done' ? '' : `, ${x.status}`}`))) : `Report of ${day(e.report?.at ?? e.started ?? Date.now())}`; };
@@ -234,14 +254,26 @@ function settings() {
 
 // ---------- the conversation, at the foot of every screen
 const STARTS = ['Which one should I ask about first?', 'Could it all be innocent?', 'What did you not look at?'];
-const go = (patch) => { $('#more').close(); Object.assign(S, { id: null, finding: null, at: null, lamp: 0, view: 'findings', deep: null, chat: false }, patch); scrollTo(0, 0); return refresh(true); };
+const go = (patch) => { $('#notice').hidden = true; $('#more').close(); Object.assign(S, { id: null, finding: null, at: null, lamp: 0, view: 'findings', deep: null, chat: false }, patch); scrollTo(0, 0); return load(patch.look ? '' : S.studio?.companies.find((c) => c.cik === S.cik)?.name); };
+/** Says what is being read while it takes long enough to notice, and says what went wrong if it did. */
+async function load(name) {
+  const slow = setTimeout(() => put($('#main'), hero('Reading the figures', name ? `of ${title({ name })}` : 'one moment'), h('div.waits', { role: 'status', 'aria-label': 'Loading' }, h('i'), h('i'), h('i'))), 220);
+  try { await refresh(true); } catch (e) {
+    S.exam = null; if (S.studio) { top(); side(); }
+    put($('#main'), hero('That did', 'not work'), h('section.read', h('p.what', e.message), h('p.start', h('button.go', { type: 'button', onclick: () => load(name) }, 'Try again'), S.studio ? h('button', { type: 'button', onclick: elsewhere }, 'Check another company') : null)));
+  } finally { clearTimeout(slow); }
+}
 /** Something else to check: a listed company, or your own payments. */
 function other() {
   const own = S.studio.owner, UNITS = [['USD', '$'], ['GBP', '£'], ['EUR', '€'], ['INR', '₹'], ['amount', 'Other']];
-  const look = h('form.look', { onsubmit: async (e) => { e.preventDefault(); const f = e.currentTarget, q = f.q.value.trim(); if (!q) return; f.b.disabled = true; try { if (own) { const x = await ask('hang', { ticker: q }); await go({ cik: x.cik, look: null }); } else await go({ look: await ask(`easel?ticker=${encodeURIComponent(q)}`), cik: null }); } catch (x) { tell(x.message); } finally { f.b.disabled = false; } } }, h('label', { for: 'q' }, 'A company listed in the US', own ? null : q('You get quick checks, without AI. Only the owner can start a full report.')), h('span', h('input#q', { name: 'q', placeholder: 'Name or ticker', autocomplete: 'off', maxlength: 60 }), h('button.go', { name: 'b' }, own ? 'Add' : 'Check')));
+  const look = h('form.look', { onsubmit: async (e) => { e.preventDefault(); const f = e.currentTarget, q = f.q.value.trim(); if (!q) return; f.b.disabled = true; f.b.textContent = 'Reading…'; try { if (own) { const x = await ask('hang', { ticker: q }); await go({ cik: x.cik, look: null }); } else await go({ look: await ask(`easel?ticker=${encodeURIComponent(q)}`), cik: null }); } catch (x) { tell(x.message); } finally { f.b.disabled = false; f.b.textContent = own ? 'Add' : 'Check'; } } }, h('label', { for: 'q' }, 'A company listed in the US', own ? null : q('You get quick checks, without AI. Only the owner can start a full report.')), h('span', h('input#q', { name: 'q', placeholder: 'Name or ticker', autocomplete: 'off', maxlength: 60, oninput: (e) => guess(e.target) }), h('button.go', { name: 'b' }, own ? 'Add' : 'Check')), h('div.hits', { 'aria-live': 'polite' }, h('small', 'For example'), TRY.map(([t, n]) => hit(t, n))));
   const pick = h('input', { type: 'file', accept: '.csv,.tsv,.xlsx', 'aria-label': 'A list of payments', onchange: () => pick.files[0] && drop(pick.files[0], money.value) }), money = h('select', { 'aria-label': 'Currency' }, UNITS.map(([v, t]) => h('option', { value: v }, t)));
   return [look, own ? h('form.look', { onsubmit: async (e) => { e.preventDefault(); const f = e.currentTarget; try { const x = await ask('hangown', { name: f.name2.value, unit: f.unit.value }); await go({ cik: x.cik, look: null }); } catch (x) { tell(x.message); } } }, h('label', { for: 'name2' }, 'Your own payments or contracts', q('She makes a folder in your Box for the files. They stay there.')), h('span', h('input#name2', { name: 'name2', placeholder: 'Give them a name', maxlength: 60, required: true }), h('select', { name: 'unit', 'aria-label': 'Currency' }, UNITS.map(([v, t]) => h('option', { value: v }, t)))), h('span', h('button', 'Make a folder in Box'))) : h('div.look', h('b', 'Your own list of payments', q('CSV or Excel, up to 5 MB. It is checked without AI, and nothing is kept.')), h('span', h('label.file', 'Choose a file', pick), money))];
 }
+const TRY = [['NVDA', 'Nvidia'], ['IFF', 'International Flavors & Fragrances'], ['TSCO', 'Tractor Supply'], ['KO', 'Coca-Cola']];
+const hit = (ticker, name) => h('button', { type: 'button', onclick: () => { const f = $('form.look'); f.q.value = ticker; f.requestSubmit(); } }, name, h('small', ` ${ticker}`));
+/** Offers companies while someone types a name, so nobody has to know a ticker. */
+let typing; const guess = (box) => { clearTimeout(typing); const words = box.value.trim(); if (words.length < 2) return; typing = setTimeout(async () => { const list = await ask(`find?words=${encodeURIComponent(words)}`).catch(() => []); if (box.value.trim() === words && $('.hits')) put($('.hits'), list.length ? list.map((c) => hit(c.ticker, title(c))) : h('small', 'No US company by that name.')); }, 220); };
 const elsewhere = () => { put($('#more-body'), h('h2', 'Check something else'), other()); $('#more').showModal(); };
 /** The owner's conversation is kept with the company. A visitor's stays on this page and has a small limit of its own. */
 function side() {
@@ -263,11 +295,11 @@ async function drop(file, unit) {
   try { tell(`Reading ${file.name}…`); const r = await fetch(`/api/drop?name=${encodeURIComponent(file.name)}&unit=${unit}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }), j = await r.json(); if (!r.ok) throw new Error(j.error); await go({ look: j, cik: null }); $('#notice').hidden = true; } catch (x) { tell(x.message); }
 }
 addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f && S.studio) drop(f, 'amount'); });
-function nums() { const r = S.exam?.report, on = S.view === 'findings' && r?.keep.length > 1; $('#nums').hidden = !on; put($('#nums'), on ? [r.keep.map((k, i) => h('button', { type: 'button', 'aria-label': `Finding ${i + 1}: ${S.exam.plain?.findings[k.finding]?.headline ?? S.exam.findings[k.finding].title}`, 'aria-current': String(k.finding === S.finding), onclick: () => choose(k.finding) }, i + 1))] : null); }
+function nums() { const list = cases(S.exam), on = S.view === 'findings' && list.length > 1, now = list.some((x) => x.id === S.finding) ? S.finding : list[0]?.id; $('#nums').hidden = !on; put($('#nums'), on ? list.map((x, i) => h('button', { type: 'button', 'aria-label': `Finding ${i + 1}: ${x.title}`, 'aria-current': String(x.id === now), onclick: () => choose(x.id) }, i + 1)) : null); }
 function top() {
   const own = S.studio.owner, tab = (k, t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(S.view === k), onclick: () => { S.view = k; draw(); scrollTo(0, 0); } }, t), all = S.studio.companies;
   put($('#wall'), h('select', { 'aria-label': 'What to look at', onchange: (e) => { const v = e.target.value; if (v === 'more') { e.target.value = S.look ? 'look' : S.cik; elsewhere(); } else if (v !== 'look') go({ cik: v, look: null }); } }, S.look ? h('option', { value: 'look', selected: true }, title(S.look.company)) : null, all.map((c) => h('option', { value: c.cik, selected: !S.look && c.cik === S.cik }, `${title(c).split(', payments')[0]}${c.news?.length ? ` (${c.news.length} new)` : ''}`)), h('option', { value: 'more' }, 'Check something else…')));
-  put($('#tabs'), tab('findings', S.exam?.report ? 'Findings' : 'Quick checks'), tab('numbers', 'Numbers'), S.exam?.log?.length ? tab('studio', 'How she worked') : null, own ? tab('settings', 'Settings') : null); nums();
+  put($('#tabs'), tab('findings', 'Findings'), tab('numbers', 'Numbers'), S.exam?.log?.length ? tab('studio', 'How she worked') : null, own ? tab('settings', 'Settings') : null, h('button.any', { type: 'button', onclick: elsewhere }, 'Check any company')); nums();
 }
 const draw = () => { clearInterval(play); play = null; top(); side(); ({ findings, numbers, studio, settings })[S.view](); };
 
@@ -280,7 +312,7 @@ async function refresh(all) {
       // Until she has examined a company, the canvas and the standard tests stand by themselves.
       S.exam = e?.easel || e?.papers ? e : { ...e, ...(await ask(`easel?cik=${S.cik}`).catch((x) => { if (!here()?.own) throw x; return { company: here(), papers: [], tests: [], book: {}, empty: x.message }; })) };
     }
-    const first = S.exam?.report?.keep[0]?.finding; S.finding = S.exam?.report?.keep.some((k) => k.finding === S.finding) ? S.finding : (first ?? null); draw();
+    const list = cases(S.exam); S.finding = list.some((x) => x.id === S.finding) ? S.finding : (list[0]?.id ?? null); draw();
   } else { top(); side(); if (S.view === 'settings' && !$('#main').contains(document.activeElement)) settings(); }
 }
 /** While something is running, look again every two seconds. Otherwise leave the Sprite to sleep. */
@@ -293,4 +325,4 @@ async function watch() {
 }
 $('#more-close').onclick = () => $('#more').close(); $('#more').onclick = (e) => { if (e.target === $('#more')) $('#more').close(); };
 $('#slip-close').onclick = () => $('#slip').close(); $('#slip').onclick = (e) => { if (e.target === $('#slip')) $('#slip').close(); };
-refresh(true).catch((e) => tell(e.message)).then(watch);
+load().then(watch);

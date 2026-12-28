@@ -14,6 +14,8 @@ export const priceOf = (u, model = MODEL) => { const p = PRICES[model] ?? PRICES
 export class Purse {
   constructor(file, limit, daily = () => Infinity) { Object.assign(this, { file, limit, daily, line: Promise.resolve() }); }
   async read() { try { return JSON.parse(await readFile(this.file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return { usd: 0, calls: 0, days: {} }; throw e; } }
+  /** What may still be spent today. */
+  async left() { const { usd, days = {} } = await this.read(); return Math.max(0, Math.min((await this.limit()) - usd, (await this.daily()) - (days[this.day()] ?? 0))); }
   day() { return new Date().toISOString().slice(0, 10); }
   async check() { const { usd, days = {} } = await this.read(), limit = await this.limit(), daily = await this.daily(); if ((days[this.day()] ?? 0) >= daily) throw Object.assign(new Error(`The studio has used today's AI allowance of $${daily}. It opens again tomorrow, or raise it in Settings.`), { code: 'money' }); if (usd >= limit) throw Object.assign(new Error(`The studio has used its whole AI allowance of $${limit}. Raise it in Settings to go on.`), { code: 'money' }); }
   add(usd) { return (this.line = this.line.then(async () => { const s = await this.read(); s.usd += usd; s.calls++; s.days = { ...s.days, [this.day()]: (s.days?.[this.day()] ?? 0) + usd }; await mkdir(dirname(this.file), { recursive: true }); await writeFile(`${this.file}.new`, JSON.stringify(s)); await rename(`${this.file}.new`, this.file); })); }

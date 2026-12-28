@@ -21,6 +21,7 @@ export const MEASURES = {
   capital_spending: ['Capital spending', 'flow', 'PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets'],
   paid_ahead_change: ['Customers paid ahead, change', 'flow', 'IncreaseDecreaseInContractWithCustomerLiability', 'IncreaseDecreaseInDeferredRevenue'],
   buybacks: ['Shares bought back', 'flow', 'PaymentsForRepurchaseOfCommonStock'],
+  dividends: ['Dividends paid', 'flow', 'PaymentsOfDividendsCommonStock', 'PaymentsOfDividends', 'PaymentsOfOrdinaryDividends'],
   cash: ['Cash', 'point', 'CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'],
   receivables: ['Owed by customers', 'point', 'AccountsReceivableNetCurrent', 'ReceivablesNetCurrent', 'AccountsNotesAndLoansReceivableNetCurrent'],
   inventory: ['Inventory', 'point', 'InventoryNet'],
@@ -31,7 +32,10 @@ export const MEASURES = {
   payables: ['Owed to suppliers', 'point', 'AccountsPayableCurrent', 'AccountsPayableTradeCurrent'],
   deferred_revenue: ['Paid ahead by customers', 'point', 'ContractWithCustomerLiabilityCurrent', 'DeferredRevenueCurrent', 'ContractWithCustomerLiability'],
   debt: ['Long-term debt', 'point', 'LongTermDebtNoncurrent', 'LongTermDebt', 'LongTermDebtAndCapitalLeaseObligations'],
+  debt_due: ['Debt due within a year', 'point', 'DebtCurrent', 'LongTermDebtAndCapitalLeaseObligationsCurrent', 'LongTermDebtCurrent', 'ShortTermBorrowings'],
+  short_investments: ['Short-term investments', 'point', 'MarketableSecuritiesCurrent', 'ShortTermInvestments', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
   equity: ['Shareholders’ equity', 'point', 'StockholdersEquity', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'],
+  shares: ['Number of shares', 'point', 'CommonStockSharesOutstanding'],
   contracted_sales: ['Contracted sales to come', 'point', 'RevenueRemainingPerformanceObligation'],
   purchase_commitments: ['Promised to suppliers', 'point', 'PurchaseObligation', 'UnrecordedUnconditionalPurchaseObligationBalanceSheetAmount'],
 };
@@ -73,27 +77,37 @@ export class Figures {
       const list = [...spans.values()].sort((a, b) => days(b.start, b.end) - days(a.start, a.end));
       const filed = (r) => ({ end, value: r.val, unit: c.unit, months: Math.round(days(r.start, r.end) / 30.4), how: 'as filed', from: [this.source(tag, r)] });
       if (view === 'filed') { const r = list.find((x) => days(x.start, x.end) < 380); return r ? filed(r) : null; }
-      const direct = list.find((r) => { const d = days(r.start, r.end); return d > 75 && d < 105; }); if (direct) return filed(direct);
+      const direct = list.find((r) => { const d = days(r.start, r.end); return d > 75 && d < 105; }); let worked = null;
       for (const whole of list) {
+        if (direct && days(whole.start, whole.end) < 330) break;
         const before = c.rows.filter((r) => r.start && near(r.start, whole.start) && r.end < whole.end && days(r.end, whole.end) > 76 && days(r.end, whole.end) < 106);
         if (!before.length) continue;
         const part = latest(before);
-        return { end, value: whole.val - part.val, unit: c.unit, months: 3, how: `${Math.round(days(whole.start, whole.end) / 30.4)} months less the first ${Math.round(days(part.start, part.end) / 30.4)}`, from: [this.source(tag, whole), this.source(tag, part)] };
+        worked = { end, value: whole.val - part.val, unit: c.unit, months: 3, how: `${Math.round(days(whole.start, whole.end) / 30.4)} months less the first ${Math.round(days(part.start, part.end) / 30.4)}`, from: [this.source(tag, whole), this.source(tag, part)] };
+        // Some companies label the figure for the whole year as if it were the last quarter. Then the quarter is worked out.
+        if (direct && !(Math.abs(direct.val - whole.val) < Math.abs(whole.val) * 0.01 && Math.abs(worked.value - direct.val) > Math.abs(direct.val) * 0.05)) return filed(direct);
+        return worked;
       }
-      return null;
+      return direct ? filed(direct) : null;
     });
   }
 
   /** A named line, taking the first tag that covers most of the quarters asked for. */
   measure(key, ends, view) {
     const [label, , ...tags] = MEASURES[key] ?? []; if (!label) throw new Error(`There is no measure called ${key}. Choose from: ${Object.keys(MEASURES).join(', ')}`);
-    let best = null;
+    let best = key === 'sales' ? this.wholeSales(tags, ends, view) : null; if (best) return best;
     for (const tag of tags) { const values = this.line(tag, ends, view), n = values?.filter(Boolean).length ?? 0; if (n > (best?.n ?? 0)) best = { key, label, tag, values, n }; if (n === ends.length) break; }
     if (!best && key === 'gross_profit') {
       const s = this.measure('sales', ends, view), c = this.measure('cost_of_sales', ends, view);
       if (s && c) best = { key, label, tag: `${s.tag} less ${c.tag}`, n: 1, values: s.values.map((v, i) => v && c.values[i] && v.months === c.values[i].months ? { ...v, value: v.value - c.values[i].value, how: 'sales less cost of sales', from: [...v.from, ...c.values[i].from] } : null) };
     }
     return best;
+  }
+  /** Some companies file two sales lines, and one leaves out part of the business. The right one fits cost and gross profit, or is the larger. */
+  wholeSales(tags, ends, view) {
+    const all = tags.map((tag) => { const values = this.line(tag, ends, view); return { key: 'sales', label: MEASURES.sales[0], tag, values, n: values?.filter(Boolean).length ?? 0 }; }).filter((x) => x.n), most = Math.max(...all.map((x) => x.n)), fit = all.filter((x) => x.n >= most - 1); if (fit.length < 2) return fit[0] ?? null;
+    const total = (vs) => { const v = vs?.slice(-4).filter(Boolean); return v?.length ? v.reduce((a, x) => a + x.value, 0) / v.length : null; }, line = (k) => MEASURES[k].slice(2).map((t) => total(this.line(t, ends, view))).find((x) => x !== null && x !== undefined), g = line('gross_profit'), c = line('cost_of_sales');
+    const off = (x) => (g && c ? Math.abs(total(x.values) - c - g) / Math.abs(c + g) : 1), sure = fit.filter((x) => off(x) < 0.02); return (sure.length ? sure : fit).sort((a, b) => (sure.length ? off(a) - off(b) : total(b.values) - total(a.values)))[0];
   }
   easel(n = 8, view) { const ends = this.quarters(n); return { ends, lines: Object.keys(MEASURES).map((k) => this.measure(k, ends, view)).filter(Boolean) }; }
 

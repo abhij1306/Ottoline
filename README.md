@@ -31,6 +31,14 @@ You can talk to her, tell her how to work, and decide what to do with each findi
 
 The earnings-call reader needs the Exa connector. The payments, supplier and contracts checkers work only on private books.
 
+## Quick checks, without AI
+
+Type any US company and about a second later you see what stands out, in the same two-sided form. This is code only. Twenty checks read the filed quarters and the list of filings: profit that did not arrive as cash, unpaid customer bills growing faster than sales, debt due sooner than cash allows, figures changed in a later filing, a change of auditor, a late report and more.
+
+Each check says how unusual it is. `scripts/survey.js` runs all of them on a sample of 150 US companies of every size and counts how often each one stands out (`src/usual.json`). That count is shown beside every finding, orders the list, and is how the limits were set: a check that goes off everywhere says nothing. The survey also exposed two ways that filed data misleads, and both are handled. Some companies label a whole year's figure as one quarter, and some file two sales lines of which one leaves out part of the business.
+
+Ottoline starts a full examination from these results, so her agents spend their time on why.
+
 ## Private books
 
 She doesn't only read listed companies. Put bank exports, purchase ledgers and contracts in a Box folder, and she shows every payment as a dot on a chart. Her first set was real, the UK Ministry of Justice's published list of payments over £25,000. Code read all 1,177 lines in three files and she asked about five invoices to one supplier that appear twice on the same day, for the same sums, under new numbers. It may be a simple reposting. It is worth £5.17 million to find out.

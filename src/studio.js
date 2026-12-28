@@ -1,6 +1,6 @@
 // The studio: what is on the wall, the settings, one job at a time, and the check for new filings, which the owner may put on a daily clock.
 import { execFile } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Box } from './box.js';
 import { Mind, Purse } from './claude.js';
@@ -34,7 +34,8 @@ export class Studio {
   settings() { return { ...DEFAULTS, ...this.read('settings.json') }; }
   company(cik) { if (!/^(\d{10}|own\d{6,16})$/.test(cik ?? '')) throw new Error('Which company?'); const c = this.read(`companies/${cik}.json`); if (!c) throw new Error('That company is not on the wall.'); return c; }
   companies() { return readdirSync(join(this.root, 'companies')).filter((f) => f.endsWith('.json')).map((f) => this.read(`companies/${f}`)).sort((a, b) => (a.hung < b.hung ? 1 : -1)); }
-  exams() { return readdirSync(join(this.root, 'exams')).filter((f) => f.endsWith('.json')).map((f) => { const { id, company, started, status, problem, focus } = this.read(`exams/${f}`); return { id, cik: company.cik, started, status, problem, focus }; }).sort((a, b) => (a.started < b.started ? 1 : -1)); }
+  /** One line for each examination. A report runs to half a megabyte, so a file is read again only when it has changed. */
+  exams() { this.index ??= new Map(); return readdirSync(join(this.root, 'exams')).filter((f) => f.endsWith('.json')).map((f) => { const at = statSync(join(this.root, 'exams', f)), stamp = `${at.mtimeMs}|${at.size}|${at.ino}`, old = this.index.get(f); if (old?.stamp === stamp) return old.line; const { id, company, started, status, problem, focus } = this.read(`exams/${f}`), line = { id, cik: company.cik, started, status, problem, focus }; this.index.set(f, { stamp, line }); return line; }).sort((a, b) => (a.started < b.started ? 1 : -1)); }
   exam(id) { if (!/^[\w-]{5,60}$/.test(id ?? '')) throw new Error('Which examination?'); const live = this.job?.state?.id === id ? this.job.state : this.read(`exams/${id}.json`); if (!live) throw new Error('There is no such examination.'); return live; }
 
   async tools() {
@@ -148,6 +149,6 @@ export class Studio {
   onShow(id, cik = this.exam(id).company.cik) { return !!this.company(cik).open && this.exams().find((e) => e.cik === cik && e.status === 'done')?.id === id; }
   async view(owner) {
     const s = this.settings(), all = this.companies().filter((c) => owner || c.open), cik = new Set(all.map((c) => c.cik)), shown = this.exams().filter((e) => cik.has(e.cik) && (owner || this.onShow(e.id, e.cik))), j = this.job && cik.has(this.job.cik) ? { kind: this.job.kind, cik: this.job.cik, id: this.job.state?.id, started: this.job.started, doing: owner ? this.job.doing : undefined } : null;
-    return { owner, companies: all.map(({ chat, rulings, seen, ...c }) => ({ ...c, ...(owner ? { chat, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), porter: this.read('porter.json') } : {}) };
+    return { owner, companies: all.map(({ chat, rulings, seen, ...c }) => ({ ...c, ...(owner ? { chat, rulings: rulings.length } : { chat: [], news: [] }) })), exams: shown, job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
   }
 }

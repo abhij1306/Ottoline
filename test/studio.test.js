@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { Book, calculate, figuresIn, unsupported, wrongWay } from '../src/book.js';
 import { Bench } from '../src/bench.js';
 import { misfit, Mind, Purse } from '../src/claude.js';
-import { CREW, hire } from '../src/crew.js';
+import { ACCUSES, CREW, hire } from '../src/crew.js';
 import { Figures } from '../src/figures.js';
 import { plainWords } from '../src/plain.js';
 import { proofed } from '../src/proof.js';
@@ -14,7 +14,8 @@ import { compareWording, toPassages } from '../src/passages.js';
 import { readCsv, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
 import { Clock } from '../src/clock.js';
 import { Studio } from '../src/studio.js';
-import { guessColumns, testLedger, testQuarters } from '../src/tests.js';
+import { testQuarters } from '../src/quick.js';
+import { guessColumns, testLedger } from '../src/tests.js';
 import { company, facts, page, Script, sec } from './helpers.js';
 
 const figs = new Figures(facts, company), ends = figs.quarters(5);
@@ -22,8 +23,19 @@ test('a quarter hidden inside the year so far is worked out, and says so', () =>
   const l = figs.measure('inventory_write_down', ends); assert.deepEqual(l.values.map((v) => v.value / 1e6), [3, 4, 5, -6, 1]); assert.equal(l.values[3].how, '12 months less the first 9'); assert.equal(l.values[3].from.length, 2); assert.equal(l.values[0].how, 'as filed');
   assert.deepEqual(figs.measure('inventory_write_down', ends, 'filed').values.map((v) => v.value / 1e6), [3, 7, 12, 6, 1]);
 });
-test('the standard tests notice the credit, the margin jump and profit ahead of cash', () => {
-  const t = Object.fromEntries(testQuarters(figs, new Book()).map((x) => [x.test, x.result])); assert.equal(t['Wrong-way signs'], 'stands out'); assert.equal(t['Margin jumps'], 'stands out'); assert.equal(t['Profit against cash'], 'stands out'); assert.equal(t['The sums agree'], 'holds'); assert.equal(t['Just beating forecasts'], 'could not run');
+test('the quick checks find the credit, the margin jump and profit ahead of cash, and name both sides', () => {
+  const book = new Book(), all = testQuarters(figs, book, { filings: company.filings }), of = (n) => all.find((x) => x.test === n); for (const n of ['A cost that became a gain', 'Profit and cash']) assert.equal(of(n).result, 'stands out', n);
+  for (const t of all.filter((x) => x.result === 'stands out')) { for (const k of ['first', 'second', 'left', 'right', 'what', 'matters', 'innocent', 'question']) assert.ok(t.sides[k]?.length > 2, `${t.test}: ${k}`); for (const p of t.sides.pairs) assert.ok(book.get(p.left) && book.get(p.right)); assert.doesNotMatch(JSON.stringify(t.sides), /NaN|undefined|null|Infinity/); assert.ok(!ACCUSES.test(JSON.stringify(t.sides))); }
+  assert.equal(of('The sums agree').result, 'holds'); assert.equal(of('A new auditor').result, 'holds'); assert.equal(testQuarters(figs, new Book(), { trade: 'State Commercial Banks' }).find((x) => x.test === 'Profit and cash').result, 'could not run');
+});
+test('the list of filings says when accounts were withdrawn or came late', () => {
+  const filings = [{ id: 'n', form: 'NT 10-K', filed: '2026-02-01', items: '', url: 'u' }, { id: 'w', form: '8-K', filed: '2026-01-05', items: '4.02,9.01', url: 'u' }, { id: 'o', form: '8-K', filed: '2020-01-05', items: '4.01', url: 'u' }, ...company.filings], all = testQuarters(figs, new Book(), { filings, today: '2026-12-28' }), of = (n) => all.find((x) => x.test === n);
+  assert.equal(of('Accounts withdrawn').result, 'stands out'); assert.equal(of('A late report').result, 'stands out'); assert.equal(of('A new auditor').result, 'holds', 'six years ago is not news');
+});
+test('a year’s figure labelled as one quarter is not believed, and the sales line that fits is used', () => {
+  const f = structuredClone(facts), g = f.facts['us-gaap'], rows = g.NetIncomeLoss.units.USD, whole = rows.find((r) => r.start === '2024-10-01' && r.end === '2025-09-30'); rows.push({ ...whole, start: '2025-07-01' });
+  const l = new Figures(f, company).measure('net_income', ends); assert.equal(l.values[3].value, 20e6); assert.match(l.values[3].how, /less the first/);
+  g.RevenueFromContractWithCustomerExcludingAssessedTax = structuredClone(g.Revenues); for (const r of g.RevenueFromContractWithCustomerExcludingAssessedTax.units.USD) r.val *= 0.4; assert.equal(new Figures(f, company).measure('sales', ends).tag, 'Revenues');
 });
 test('a figure changed in a later filing is found', () => {
   const f = structuredClone(facts); f.facts['us-gaap'].Revenues.units.USD.push({ start: '2024-10-01', end: '2024-12-31', val: 90e6, accn: 'x', form: '10-Q', filed: '2026-02-09' }); const [r] = new Figures(f, company).repainted({ since: ends[0] }); assert.equal(r.first.value, 100e6); assert.equal(r.later.value, 90e6);
@@ -132,7 +144,7 @@ test('a list that starts at a set amount is not held to the usual digits', () =>
   const rows = (f) => Array.from({ length: 400 }, (_, i) => ['2026-01-05', `S${i}`, `n${i}`, f(i)]); assert.match(pay(rows((i) => 25000 + i * 91))('First digits').why, /set minimum/); assert.equal(pay(rows((i) => 10 ** (1 + (i / 400) * 5)))('First digits').result, 'holds');
 });
 test('a test without enough quarters says it could not run, not that all is well', () => {
-  const few = new Figures(facts, { ...company }), all = testQuarters(few, new Book({}), { quarters: 3 }), of = (n) => all.find((x) => x.test === n); assert.equal(of('Profit against cash').result, 'could not run'); assert.equal(of('Stock grows faster than sales').result, 'could not run'); assert.equal(of('Margin jumps').result, 'could not run');
+  const few = new Figures(facts, { ...company }), all = testQuarters(few, new Book({}), { quarters: 3 }), of = (n) => all.find((x) => x.test === n); assert.equal(of('Profit and cash').result, 'could not run'); assert.equal(of('Unsold stock').result, 'could not run'); assert.equal(of('Profit on each sale').result, 'could not run');
 });
 
 const hung = (more = {}) => ({ opening: 'Look here.', keep: [{ finding: 'raking-1', matters: 'It helped profit.', ...more }], set_aside: [], kindest: 'Prices rose.', not_looked_at: [], next: 'The next filing.' });
