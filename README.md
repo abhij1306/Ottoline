@@ -60,6 +60,18 @@ Drop a contract, a set of spending rules or a letter into the conversation. It g
 - **The number must be in the paper.** A limit of £4,000 is refused if the contract says £4,200.
 - **It stays on watch.** A rule tested once is held against every new file you add. That part is code, so it is free. Ask her to drop a rule and she does.
 
+## Three jobs anyone can finish
+
+The visitors' page does whole jobs, not only quick checks. Each ends in a Word case file and a list of all its evidence, ready to download.
+
+- **Investigate a company.** Ottoline reads twelve quarters by code, compares the company with its nearest rival, and chooses the two or three things most worth following. She sends one agent after each, all at once. Each traces its question through three years of filings and comes back with an answer, a dated trail of exact quotations, and the question to put to the company. It is marked *explained*, *partly explained* or *still open*. A second reader holds every sentence against its source. For GameStop this took about a minute and 26 cents.
+- **Check your own books.** Give her a list of payments, with a contract or rules if you have them. Code tests the list at once, and her agents then hold every payment against the papers. The files stay in memory for an hour at most, are never written to disk or to Box, and go at once when you press **Forget my files**. Their text goes to Claude only when the agents work or you ask a question. She reads bank exports with money in and out, European and Indian number styles, and headings in other languages.
+- **Check real payments against the rules.** The same job on the Ministry of Justice's published list, if you have no file at hand.
+
+A finished investigation of a company is kept, so the next visitor opens it at once and it is paid for once. When a newer report comes out, she offers to look again. Copies of the case file and the evidence go to the owner's Box.
+
+One investigation may cost 50 cents at most. A visitor can start three a day, and all visitors together share the small daily amount the owner allows.
+
 ## Her ear
 
 "Listen to their latest call." Ottoline finds the recording a company offers on its own site, hears it through Deepgram, and sets what was filed beside what was said. In her first real call a company's business had used $4.5 million of cash in the year, and in twelve minutes nobody mentioned it.
@@ -81,8 +93,6 @@ She names speakers by role, such as the chief executive, because a transcript of
 ## Private books
 
 She doesn't only read listed companies. Put bank exports, purchase ledgers and contracts in a Box folder, and she shows every payment as a dot on a chart. Her first set was real, the UK Ministry of Justice's published list of payments over £25,000. Code read all 1,177 lines in three files and she asked about five invoices to one supplier that appear twice on the same day, for the same sums, under new numbers. It may be a simple reposting. It is worth £5.17 million to find out.
-
-Visitors can test a list of their own without an account. It is tested in memory by code, with no AI, and nothing is kept.
 
 ## Settings
 
@@ -106,7 +116,7 @@ The findings are questions, not verdicts. There is no score, and no advice to bu
 
 - An examination is a long job with several agents at once, and it keeps its evidence book, filings and history on the Sprite's own disk. If it stops half way, she carries on from the work already handed in.
 - The Sprite sleeps when nobody needs it. "Check now" looks for new filings. If you want it every day, switch it on in Settings and choose the time: that makes one automation, which wakes the Sprite, looks and lets it sleep. It is off until you do, and switching it off removes it.
-- One process has two doors. The owner's needs a Fly.io login. The visitors' door is read-only, and runs the standard checks on any US company without AI, so visitors can't spend the owner's money. The owner can set a small daily amount for visitors' questions; it starts at nothing. One visitor can use only a share of it, so a script can't spend what is meant for everyone. Addresses are scrambled in memory and never written down.
+- One process has two doors. The owner's needs a Fly.io login. The visitors' door can't change anything of the owner's, and runs the standard checks on any US company without AI. For questions and investigations the owner sets a small daily amount; it starts at nothing. One visitor can use only a share of it, so a script can't spend what is meant for everyone. Addresses are scrambled in memory and never written down.
 - There are no keys in the code or on the machine. Claude, Box, Exa and Deepgram are reached through connectors.
 
 ## Run your own

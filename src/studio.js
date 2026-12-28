@@ -14,7 +14,9 @@ import { TOOLSETS } from './crew.js';
 import { crewOf, Examination, READERS } from './ottoline.js';
 import { Bench } from './bench.js';
 import { beside, rivalsOf } from './beside.js';
-import { reportFiles } from './report.js';
+import { Case } from './case.js';
+import { Pockets } from './pocket.js';
+import { caseFiles, reportFiles } from './report.js';
 import { plainWords } from './plain.js';
 import { Sec } from './sec.js';
 
@@ -22,13 +24,15 @@ const DEFAULTS = { reader: 'investor', materiality: 0.5, quarters: 6, sisters: [
 export const RULINGS = ['Explained', 'Ask them', 'Keep watching', 'Not important'];
 /** The most one visitor's question may cost, in dollars. */
 const GUEST = 0.15;
+/** The most one investigation may cost. Its result is kept, so the same case is paid for once. */
+const CASE = 0.5;
 const cut = (v, n) => String(v ?? '').trim().slice(0, n), num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
 /** A Sprite sleeps after 30 quiet seconds, even in the middle of a job. This holds it awake and lets go at the end. */
 const awake = (...a) => execFile('sprite-env', ['keep-awake', ...a], () => {});
 
 export class Studio {
   constructor({ root = process.env.DATA_DIR || 'data', connect = discover, mind, sec, box, ear, clock = new Clock() } = {}) {
-    Object.assign(this, { root, connect, clock, fixed: { mind, box, ear }, job: null, hears: !!ear }); if (!mind && !ear) this.ears().catch(() => {}); for (const d of ['companies', 'exams']) mkdirSync(join(root, d), { recursive: true });
+    Object.assign(this, { root, connect, clock, fixed: { mind, box, ear }, job: null, hears: !!ear, pockets: new Pockets(), running: new Map(), lately: new Map(), held: 0 }); if (!mind && !ear) this.ears().catch(() => {}); for (const d of ['companies', 'exams', 'cases']) mkdirSync(join(root, d), { recursive: true });
     this.purse = new Purse(join(root, 'spent.json'), () => this.settings().allowance, () => this.settings().daily); this.sec = sec ?? new Sec({ dir: join(root, 'cache'), contact: () => this.read('contact.json')?.email });
     // A restart in the middle of a job leaves it half done. Say so instead of showing it as still running.
     for (const e of this.exams()) if (e.status === 'working') this.write(`exams/${e.id}.json`, { ...this.read(`exams/${e.id}.json`), status: 'stopped', problem: 'The studio restarted before this was finished.' });
@@ -60,7 +64,7 @@ export class Studio {
   }
   begin(kind, cik, work) {
     if (this.job) throw new Error('Ottoline is busy with one thing already. She will be free when it is done.'); const job = (this.job = { kind, cik, stop: false, words: [], started: new Date().toISOString() }); awake('--for', '45m');
-    job.done = work(job).catch((e) => { job.problem = e.message; console.error(kind, e.code ?? '', e.message); }).finally(() => { this.job = null; if (this.next) { const n = this.next; this.next = null; n(); } else awake('--release'); }); return job;
+    job.done = work(job).catch((e) => { job.problem = e.message; console.error(kind, e.code ?? '', e.message); }).finally(() => { this.job = null; if (this.next) { const n = this.next; this.next = null; n(); } else this.rest(); }); return job;
   }
   async hang(ticker) { const [hit] = /^\d{10}$/.test(ticker) ? [{ cik: ticker }] : await this.sec.lookUp(ticker); if (!hit) throw new Error('The SEC has no company by that name.'); const old = this.read(`companies/${hit.cik}.json`); if (old) return old; const c = await this.sec.company(hit.cik); return this.write(`companies/${hit.cik}.json`, { cik: c.cik, name: c.name, ticker: c.ticker, trade: c.trade, hung: new Date().toISOString(), seen: c.filings[0]?.id, rulings: [], chat: [], news: [], open: false }); }
 
@@ -180,23 +184,24 @@ export class Studio {
   /** Puts a file from the owner into the company's case folder in Box, where she and only she reads it. */
   async give(cik, name, data) { const box = await this.cabinet(); if (!box) throw new Error('Box is not connected, or is switched off in Settings.'); if (!/\.(xlsx|csv|tsv|pdf|docx|txt|md|json|html?|mp3|m4a|wav)$/i.test(name)) throw new Error('I can read spreadsheets, PDFs, Word files and text, and listen to MP3, M4A and WAV.'); const f = await box.give(this.company(cik).name, name, data); this.quick?.delete(cik); return { id: f.id, name: f.name, url: f.url }; }
   /** What visitors' questions have cost today, and whether there is room for another. Nothing, unless the owner sets an amount. */
-  guestsLeft() { const day = new Date().toISOString().slice(0, 10), g = this.read('guests.json') ?? { days: {} }; return { day, g, left: this.settings().guests - (g.days[day] ?? 0) - (this.guestsIn ?? 0) * GUEST }; }
+  guestsLeft() { const day = new Date().toISOString().slice(0, 10), g = this.read('guests.json') ?? { days: {} }; return { day, g, left: this.settings().guests - (g.days[day] ?? 0) - this.held }; }
   /** A visitor's question about something on show. She may only read, nothing is kept, and it has its own small daily limit. */
-  async guest(id, words, chat = [], from, cik, { why, step } = {}) {
+  async guest(id, words, chat = [], from, cik, { why, step, box: pocket } = {}) {
+    const p = pocket ? this.pockets.get(pocket) : null; if (p && !p.state) await this.lay(p);
     // Without an examination she answers from the quick checks, for any US-listed company the visitor has just opened.
-    if (!id && !/^\d{10}$/.test(cik ?? '')) throw new Error('Which company?'); if (id && !this.onShow(id)) throw new Error('That is not on show.'); const e = id ? this.exam(id) : await this.easel(cik, false, from), c = e.company, t = !id && why ? e.tests.find((x) => x.test === why && x.result === 'stands out' && x.sides) : null; if (!id && why && !t) throw new Error('There is no such finding.');
+    if (!p && !id && !/^\d{10}$/.test(cik ?? '')) throw new Error('Which company?'); if (id && !this.onShow(id)) throw new Error('That is not on show.'); const e = p ? p.case ?? p.state : id ? this.exam(id) : (why ? null : this.read(`cases/${cik}.json`)) ?? await this.easel(cik, false, from), c = e.company, t = !p && !id && why ? e.tests.find((x) => x.test === why && x.result === 'stands out' && x.sides) : null; if (!id && why && !t) throw new Error('There is no such finding.');
     // Why one figure stands out is looked up once in the filings, and kept until the figures change.
     const text = t ? `Find out why “${t.sides.first} ${t.sides.second}”. Search the latest filing for what caused it: a one-off event, a sale, a change of rule, or the business itself. Quote the company’s own words for the cause and give its size next to the gap. Say plainly whether it explains all, part or none of it. When you find a cause with a size, fill in cause so that the two are set side by side. If something stays open, say what in one short sentence, and never describe your own steps or these instructions.` : cut(words, 600), kept = t && `whys/${c.cik}-${createHash('sha256').update(`${t.test}|${t.sides.first}|${t.sides.second}|${t.sides.what}`).digest('hex').slice(0, 16)}.json`, had = kept && this.read(kept); if (had) return had; if (text.length < 3) throw new Error('Ask something first.');
-    if (this.guestsLeft().left < GUEST) throw new Error('I have answered all the questions the owner allows for today. Everything else here still works.'); if ((this.guestsIn ?? 0) >= 2) throw new Error('I am answering two other people. Try again in a minute.');
+    if (Math.min(this.guestsLeft().left, await this.purse.left()) < GUEST) throw new Error('I have answered all the questions the owner allows for today. Everything else here still works.'); if ((this.guestsIn ?? 0) >= 2) throw new Error('I am answering two other people. Try again in a minute.');
     this.share(from, 'asks', 12, 'That was your twelfth question today, which is one visitor’s share. Everything that needs no AI still works.');
     this.share(from, 'cents', 30, 'You have used one visitor’s share of today’s questions. Everything that needs no AI still works.', 0);
-    this.guestsIn = (this.guestsIn ?? 0) + 1; awake('--for', '5m'); const s = structuredClone(this.open(e)); delete s.rulings; delete s.focus; let x;
+    this.guestsIn = (this.guestsIn ?? 0) + 1; this.held += GUEST; awake('--for', '5m'); const s = structuredClone(this.open(e)); delete s.rulings; delete s.focus; let x;
     try {
-      x = new Examination({ ...(await this.tools()), web: null, ear: null, calls: this.calls(c.cik, false), sec: this.sec, settings: { ...this.settings(), rules: [], limit: GUEST, web: false }, state: s, saved: () => { const l = s.log?.at(-1); if (step && l && l !== x?.last && !['snag', 'says'].includes(l.kind)) { if (x) x.last = l; step({ who: l.who, text: l.text }); } } });
-      const said = (Array.isArray(chat) ? chat : []).slice(-6).map((m) => ({ who: m?.who === 'ottoline' ? 'ottoline' : 'owner', text: cut(m?.text, 800) })), r = await x.talk(text, { chat: said, guest: true, why: !!t, desk: { check: (name) => this.glance(name, false) } });
+      x = new Examination({ ...(await this.tools()), ...(p && { box: p }), web: null, ear: null, calls: this.calls(c.cik, false), sec: this.sec, settings: { ...this.settings(), rules: [], limit: GUEST, web: false }, state: s, saved: () => { const l = s.log?.at(-1); if (step && l && l !== x?.last && !['snag', 'says'].includes(l.kind)) { if (x) x.last = l; step({ who: l.who, text: l.text }); } } });
+      const said = (Array.isArray(chat) ? chat : []).slice(-6).map((m) => ({ who: m?.who === 'ottoline' ? 'ottoline' : 'owner', text: cut(m?.text, 800) })), r = await x.talk(text, { chat: said, guest: true, mine: !!p, why: !!t, desk: { check: (name) => this.glance(name, false) } });
       const got = { text: r.text, show: r.show, book: Object.fromEntries(Object.entries(Studio.proof(s.book, r.text, r.show)).map(([k, { url, ...v }]) => [k, c.own || k[0] === 'B' ? v : s.book[k]])) }; if (kept) { mkdirSync(join(this.root, 'whys'), { recursive: true }); this.write(kept, got); } return got;
-    } catch (err) { console.error('visitor', err.code ?? '', err.message); throw new Error(err.code === 'money' ? 'That question needs more work than a visitor’s question may cost. Try a narrower one.' : 'I could not answer that one with evidence. Try asking it another way.'); }
-    finally { this.guestsIn--; const { day, g } = this.guestsLeft(), usd = x?.till.usd ?? 0; this.share(from, 'cents', Infinity, '', usd * 100); this.write('guests.json', { days: { ...g.days, [day]: (g.days[day] ?? 0) + usd } }); if (!this.job && !this.guestsIn) awake('--release'); }
+    } catch (err) { console.error('visitor', err.code ?? '', p ? 'about their own files' : err.message); throw new Error(err.code === 'money' ? 'That question needs more work than a visitor’s question may cost. Try a narrower one.' : 'I could not answer that one with evidence. Try asking it another way.'); }
+    finally { this.guestsIn--; this.held -= GUEST; const { day, g } = this.guestsLeft(), usd = x?.till.usd ?? 0; this.share(from, 'cents', Infinity, '', usd * 100); this.write('guests.json', { days: { ...g.days, [day]: (g.days[day] ?? 0) + usd } }); this.rest(); }
   }
   stop() { if (this.job) this.job.stop = true; }
 
@@ -224,10 +229,53 @@ export class Studio {
     this.write('porter.json', { at: new Date().toISOString(), result: out }); return out;
   }
   /** Visitors see the newest finished examination of each company the owner opened. An older one may say something since corrected. */
+  /** Lets the Sprite sleep once nobody is at work. */
+  rest() { if (!this.job && !this.guestsIn && !this.running.size) awake('--release'); }
+
+  /** A visitor's own file. It goes into a pocket in memory, where code tests it at once. Nothing is written down. */
+  async pocket(id, name, data) { const p = id ? this.pockets.get(id) : this.pockets.make(); if (p.busy) throw new Error('My agents are reading these files. Add another when they are done.'); try { p.add(name, data); } catch (e) { if (!p.files.size) this.pockets.forget(p.id); throw e; } p.case = null; this.lately.delete(p.id); return this.lay(p); }
+  async lay(p) { const x = new Examination({ sec: this.sec, box: p, settings: this.settings(), state: { company: { cik: p.id, name: 'Your files', own: true, dropped: true, unit: p.unit } } }); await x.books(await p.caseFiles()); p.state = x.state; return this.open(p.state); }
+  forget(id) { this.running.get(id)?.halt?.(); this.lately.delete(id); return { gone: this.pockets.forget(id) }; }
+
+  /** The books visitors may try her on when they have no files at hand: real papers, from the owner's Box, that the owner has opened. */
+  sample() { return this.companies().find((c) => c.own && c.open); }
+  /** What an investigation is kept under: a company, a visitor's pocket or the books on show. */
+  whose({ cik, box, sample }) {
+    if (box) { const p = this.pockets.get(box); return { id: p.id, p, company: p.state.company, had: p.case }; }
+    const own = sample ? this.sample() : /^own\d{6,16}$/.test(cik ?? '') ? this.company(cik) : null; if (sample && !own) throw new Error('There are no real papers to try just now.'); if (own) { if (!own.open) throw new Error('That is not on show.'); return { id: own.cik, own, company: { cik: own.cik, name: own.name, called: own.called, ticker: '', own: true, unit: own.unit }, had: this.read(`cases/${own.cik}.json`) }; }
+    if (!/^\d{10}$/.test(cik ?? '')) throw new Error('Which company?'); return { id: cik, had: this.read(`cases/${cik}.json`) };
+  }
+  /** Starts an investigation, or gives the one already made. `again` looks once more when a new report has been filed since. */
+  async investigate(what, from, owner) {
+    const { id, p, own, had, ...w } = this.whose(what), on = this.running.get(id); if (on) return this.caseView(on);
+    const newer = had?.basis ? (await this.sec.company(id).catch(() => null))?.filings.find((f) => /^10-[KQ]/.test(f.form))?.id : null, stale = !!newer && newer !== had.basis; if (had && !(what.again && stale)) return { ...this.caseView(had), stale };
+    if (p && !(p.state.ledger || p.state.papers.length)) throw new Error('Give me a file first.'); const company = w.company ?? (await this.easel(id, false, owner ? '' : from)).company, rivals = own || p ? [] : await this.rivals(id).catch(() => []);
+    if (Math.min(owner ? Infinity : this.guestsLeft().left, await this.purse.left()) < CASE) throw new Error('My agents have used up what they may spend today. The cases I have already worked are open, and so is everything that needs no AI.'); if (this.running.size >= 2) throw new Error('My agents are on two other cases. Try again in a minute or two.');
+    if (this.running.get(id)) return this.caseView(this.running.get(id)); if (!owner) this.share(from, 'cases', 3, 'That is three investigations today, which is one visitor’s share. The cases I have already worked stay open.');
+    const state = { id, company, started: new Date().toISOString(), status: 'working', log: [], leads: [] }; let stop = false, job; Object.defineProperty(state, 'halt', { value: () => { stop = true; }, enumerable: false }); this.running.set(id, state); if (p) p.busy = true; this.held += CASE; awake('--for', '15m');
+    this.work = (async () => {
+      try {
+        const t = await this.tools(); job = new Case({ mind: t.mind, box: p ?? (own ? t.box : null), sec: this.sec, calls: own || p ? [] : this.calls(id, false), settings: { ...this.settings(), limit: CASE, quarters: 12, rules: [], team: {}, sisters: [] }, state, rivals, before: had, stop: () => stop }); await job.run();
+        if (p) p.case = state; else { this.write(`cases/${id}.json`, state); if (t.box) try { for (const f of caseFiles(this.open(state))) (state.boxed ??= []).push((await t.box.file(company.name, f.name, f.data, f.type)).name); this.write(`cases/${id}.json`, state); } catch (e) { console.error('case, Box', e.status ?? '', e.message.slice(0, 120)); } }
+      } catch (e) { console.error('case', e.code ?? '', p ? 'on a visitor’s own files' : e.message); state.status = 'stopped'; state.problem = e.code === 'money' ? 'My agents reached what one case may cost before they could finish.' : /^(?:My agents|I |There is nothing)/.test(e.message) ? e.message : 'Something went wrong on the way. Try it once more.'; }
+      finally { this.held -= CASE; this.running.delete(id); if (p) p.busy = false; const usd = job?.x.till.usd ?? 0; if (!owner) { const { day, g } = this.guestsLeft(); this.write('guests.json', { days: { ...g.days, [day]: (g.days[day] ?? 0) + usd } }); } if (state.status !== 'done') { this.lately.set(id, state); if (this.lately.size > 20) this.lately.delete(this.lately.keys().next().value); } else this.lately.delete(id); this.rest(); }
+    })(); return this.caseView(state);
+  }
+  caseOf(id, from = 0) { const on = this.running.get(id); if (on) return this.caseView(on, from); const { had } = this.whose(/^\d{10}$|^own/.test(id ?? '') ? { cik: id } : { box: id }), s = had ?? this.lately.get(id); if (!s) throw new Error('There is no such case.'); return this.caseView(s, from); }
+  /** A case as anyone may see it: her steps, but not what they cost, nor a step that a check refused. */
+  caseView(s, from = 0) { const { basis, findings, team, log, ...rest } = this.open(s); return { ...rest, log: log.slice(from).filter((l) => ['does', 'sends', 'proof'].includes(l.kind)), logged: log.length, refused: log.filter((l) => l.kind === 'snag').length }; }
+  /** The cases she has worked, one line each. */
+  worked() { return readdirSync(join(this.root, 'cases')).filter((f) => f.endsWith('.json')).map((f) => { const k = `cases/${f}`, at = statSync(join(this.root, k)).mtimeMs, old = this.index?.get(k); if (old?.at === at) return old.line; const c = this.read(k), line = { id: c.id, own: !!c.company.own, name: c.company.called ?? c.company.name, ticker: c.company.ticker, at: c.at, first: c.close.first, second: c.close.second }; (this.index ??= new Map()).set(k, { at, line }); return line; }).filter((c) => !c.own || this.read(`companies/${c.id}.json`)?.open).sort((a, b) => (a.at < b.at ? 1 : -1)); }
+  /** A report or a case as a file to take away. */
+  download({ exam, of, kind }, owner) {
+    let files; if (exam) { const e = this.exam(exam); if (!owner && !this.onShow(e.id)) throw new Error('That is not on show.'); if (!e.report) throw new Error('That report is not finished.'); files = reportFiles(owner ? e : this.open(e), owner ? e.rulings : {}); }
+    else { const { had } = this.whose(/^\d{10}$|^own/.test(of ?? '') ? { cik: of } : { box: of }); if (!had) throw new Error('That case is not finished.'); files = caseFiles(this.open(had)); }
+    return files[kind === 'csv' ? 1 : 0];
+  }
   onShow(id, cik = this.exam(id).company.cik) { return !!this.company(cik).open && this.exams().find((e) => e.cik === cik && e.status === 'done')?.id === id; }
   async view(owner) {
     const s = this.settings(), all = this.companies().filter((c) => owner || c.open), cik = new Set(all.map((c) => c.cik)), shown = this.exams().filter((e) => cik.has(e.cik) && (owner || this.onShow(e.id, e.cik))), j = this.job && cik.has(this.job.cik) ? { kind: this.job.kind, cik: this.job.cik, id: this.job.state?.id, started: this.job.started, steps: owner ? this.job.steps : undefined } : null;
     const lead = (c) => shown.find((e) => e.cik === c.cik)?.started ?? ''; if (!owner) all.sort((a, b) => (lead(a) < lead(b) ? 1 : -1)); // A visitor first sees the newest finished examination.
-    return { owner, companies: all.map(({ chat, rulings, seen, notes, keeps, ...c }) => ({ ...c, ...(owner ? { chat, notes, keeps, rulings: rulings.length } : { chat: [], news: [] }) })), exams: owner ? shown : shown.map(({ focus, problem, ...e }) => e), job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, hears: owner && this.hears, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
+    return { owner, companies: all.map(({ chat, rulings, seen, notes, keeps, ...c }) => ({ ...c, ...(owner ? { chat, notes, keeps, rulings: rulings.length } : { chat: [], news: [] }) })), exams: owner ? shown : shown.map(({ focus, problem, ...e }) => e), job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: Math.min(this.guestsLeft().left, await this.purse.left()) >= GUEST, investigates: Math.min(owner ? 99 : this.guestsLeft().left, await this.purse.left()) >= CASE, cases: this.worked(), sample: !!this.sample(), hears: owner && this.hears, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
   }
 }

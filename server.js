@@ -4,11 +4,10 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { dropped } from './src/ledger.js';
 import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
-const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/sweep.js': ['sweep.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/card.png': ['card.png', 'image/png'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
+const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/evidence.js': ['evidence.js', 'text/javascript'], '/sweep.js': ['sweep.js', 'text/javascript'], '/case.js': ['case.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/card.png': ['card.png', 'image/png'], '/FamiljenGrotesk.woff2': ['FamiljenGrotesk.woff2', 'font/woff2'] };
 const HEADERS = { 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const PRIVATE_WORK = ['ledger', 'paymaster', 'archivist'];
 const squeeze = promisify(gzip);
@@ -29,7 +28,7 @@ let drops = { hour: 0, n: 0 };
 const fileOf = async (req, most) => { const parts = []; let n = 0; for await (const c of req) { if ((n += c.length) > most * 1e6) throw new Error(`That file is over ${most} MB.`); parts.push(c); } return Buffer.concat(parts); };
 async function drop(req, q) {
   const hour = Math.floor(Date.now() / 36e5); if (drops.hour !== hour) drops = { hour, n: 0 }; if (++drops.n > 120) throw new Error('Many people are dropping files just now. Try again in an hour.');
-  const data = await fileOf(req, 5), unit = q.get('unit'); return dropped(q.get('name') || 'list.csv', data, ['USD', 'GBP', 'EUR', 'INR'].includes(unit) ? unit : 'amount');
+  return studio.pocket(q.get('box'), q.get('name') || 'list.csv', await fileOf(req, 5));
 }
 /** Where a visitor comes from, as Fly.io's own proxy reports it. */
 const from = (req) => String(req.headers['fly-client-ip'] ?? '').slice(0, 60) || String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim().slice(0, 60);
@@ -52,16 +51,21 @@ const door = (owner) => createServer(async (req, res) => {
       if (pathname === '/api/sound' && owner) {
         const b = await studio.sound(q.get('id') ?? ''), m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''), from = m ? Math.min(+m[1], b.length - 1) : 0, to = m?.[2] ? Math.min(+m[2], b.length - 1) : b.length - 1;
         res.writeHead(m ? 206 : 200, { ...HEADERS, 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'content-length': to - from + 1, ...(m && { 'content-range': `bytes ${from}-${to}/${b.length}` }), 'cache-control': 'private, max-age=600' }); return res.end(b.subarray(from, to + 1)); }
+      if (pathname === '/api/case') return send(res, 200, studio.caseOf(q.get('id'), Math.max(0, +q.get('from') || 0)));
+      if (pathname === '/api/file') { const f = studio.download({ exam: q.get('exam'), of: q.get('case'), kind: q.get('kind') }, owner), body = Buffer.from(f.data); res.writeHead(200, { ...HEADERS, 'content-type': f.type, 'content-length': body.length, 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${f.name.replace(/[^\w .,-]/g, '')}"; filename*=UTF-8''${encodeURIComponent(f.name)}` }); return res.end(body); }
       if (pathname === '/health') return send(res, 200, { ok: true });
     } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); studio.share(from(req), 'drops', 40, 'You have tested 40 files today, which is one visitor’s share.'); return send(res, 200, await drop(req, q));
     } else if (req.method === 'POST' && owner && pathname === '/api/give') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await studio.give(q.get('cik'), q.get('name') || 'file.txt', await fileOf(req, /\.(?:mp3|m4a|wav)$/i.test(q.get('name') ?? '') ? 45 : 20)));
+    } else if (req.method === 'POST' && ['/api/case', '/api/forget'].includes(pathname)) {
+      if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
+      const { cik, box, sample, again } = await bodyOf(req); return send(res, 200, pathname === '/api/forget' ? studio.forget(String(box ?? '')) : await studio.investigate({ cik, box, sample: sample === true, again: again === true }, from(req), owner));
     } else if (req.method === 'POST' && pathname === '/api/ask') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });
-      const { id, cik, words, chat, why } = await bodyOf(req); if (!/ndjson/.test(req.headers.accept ?? '')) return send(res, 200, await studio.guest(id, words, chat, from(req), cik, { why }));
+      const { id, cik, words, chat, why, box } = await bodyOf(req); if (!/ndjson/.test(req.headers.accept ?? '')) return send(res, 200, await studio.guest(id, words, chat, from(req), cik, { box, why }));
       // Her steps are sent as she takes them, one line of JSON each, and the answer last.
       const line = (x) => { if (!res.headersSent) res.writeHead(200, { ...HEADERS, 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); if (!res.destroyed) res.write(`${JSON.stringify(x)}\n`); };
-      try { line(await studio.guest(id, words, chat, from(req), cik, { why, step: (x) => line({ step: x }) })); } catch (e) { line({ error: e.message }); } return res.end();
+      try { line(await studio.guest(id, words, chat, from(req), cik, { box, why, step: (x) => line({ step: x }) })); } catch (e) { line({ error: e.message }); } return res.end();
     } else if (req.method === 'POST' && owner && DO[pathname.slice(5)] && pathname.startsWith('/api/')) {
       // A page on another site must not be able to press the owner's buttons.
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });

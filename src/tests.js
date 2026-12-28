@@ -10,15 +10,22 @@ export const headsOf = (sheet) => { const at = Math.max(0, sheet.rows.findIndex(
 const LIKELY = { amount: /^(net |gross |total |invoice )*(amount|value|total|sum|net|gross)\b|amount/i, date: /date|posted/i, who: /supplier|vendor|payee|merchant|customer|counterpart|beneficiary|employee|name/i, reference: /transaction|invoice|voucher|document|reference|\bref\b|number|\bno\b|\bid\b/i, description: /description|narrative|details|memo|expense type|purpose/i };
 /** A first guess at which column is which, from the headings. Null if the sheet does not look like a list of entries. */
 export function guessColumns(sheet) {
-  if (sheet.rows.length < 5) return null; const { at, names } = headsOf(sheet), map = {}, body = sheet.rows.slice(at + 1, at + 40), used = new Set();
+  if (sheet.rows.length < 3) return null; const { at, names } = headsOf(sheet), map = {}, body = sheet.rows.slice(at + 1, at + 40), used = new Set();
   for (const [k, re] of Object.entries(LIKELY)) { const i = names.findIndex((n, j) => n && !used.has(j) && re.test(n) && (k !== 'amount' || body.filter((r) => amount(r[j]) !== null).length > body.length * 0.6)); if (i >= 0) { map[k] = names[i]; used.add(i); } }
+  // A bank statement keeps money out in its own column, mostly empty. A list in another language is known by what its columns hold.
+  const part = (j, f) => body.filter((r) => f(r[j])).length / body.length, col = (f) => { const i = names.findIndex((n, j) => n && !used.has(j) && f(n, j)); if (i >= 0) used.add(i); return i < 0 ? null : names[i]; };
+  if (!map.amount) { const a = col((n, j) => /debit|paid out|money out|withdraw|payment|\bcost\b|\bprice\b|\bspent\b/i.test(n) && part(j, (v) => amount(v) !== null) > 0.2); if (a) map.amount = a; }
+  if (!map.date) { const d = col((n, j) => part(j, (v) => typeof v === 'string' && dateOf(v, true) !== null) > 0.8); if (d) map.date = d; }
+  if (!map.amount && map.date) { const a = col((n, j) => part(j, (v) => amount(v) !== null) > 0.8 && part(j, (v) => /[.,]\d\d\D*$/.test(String(v))) > 0.5); if (a) map.amount = a; }
+  if (!map.who && map.description) { map.who = map.description; delete map.description; }
+  if (!map.who && map.amount && map.date) { const w = col((n, j) => part(j, (v) => /[a-z]{3}/i.test(String(v ?? ''))) > 0.8); if (w) map.who = w; }
   return map.amount && (map.who || map.date) ? map : null;
 }
 
 /** Tests on lists of entries, such as journals, payments or invoices. One list may run over several files. `map` names the columns by their heading. */
 export function testLedger(parts, map, book, { limit = 0, period, dayFirst, unit = 'amount' } = {}) {
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase(), totals = []; let columns, order = dayFirst ?? null;
-  const lists = parts.map(({ file, sheet }) => { const { at, names } = headsOf(sheet), col = (k) => { if (!map[k]) return -1; const i = names.findIndex((n) => same(n, String(map[k]))); if (i < 0) throw new Error(`There is no column called "${map[k]}" in ${file.name}. The headings are: ${names.filter(Boolean).join(', ')}`); return i; }; columns ??= names; const c = { amount: col('amount'), date: col('date'), who: col('who'), ref: col('reference'), text: col('description') }; if (c.amount < 0) throw new Error('Name the column that holds the amount.'); if (c.date >= 0) order ??= dayComesFirst(sheet.rows.slice(at + 1).map((r) => r[c.date])); return { file, sheet, at, c }; });
+  const lists = parts.map(({ file, sheet }) => { const { at, names } = headsOf(sheet), col = (k) => { if (!map[k]) return -1; const i = names.findIndex((n) => same(n, String(map[k]))); if (i < 0) throw new Error(`There is no column called "${map[k]}" in ${file.name}. The headings are: ${names.filter(Boolean).join(', ')}`); return i; }; columns ??= names; const c = { amount: col('amount'), date: col('date'), who: col('who'), ref: col('reference'), text: col('description') }; if (c.amount < 0) throw new Error('Name the column that holds the amount.'); if (c.date >= 0) order ??= dayComesFirst(sheet.rows.slice(at + 1).map((r) => r[c.date])) ?? sheet.dayFirst ?? null; return { file, sheet, at, c }; });
   const c = lists[0].c, cellIn = (r, i) => (i < 0 ? '' : String(r[i] ?? '').trim()), many = lists.length > 1;
   const rows = lists.flatMap(({ file, sheet, at, c }) => {
     const all = sheet.rows.slice(at + 1).map((r, i) => ({ file, sheet, col: c.amount, row: at + i + 2, amount: amount(r[c.amount]), date: c.date < 0 ? null : dateOf(r[c.date], !!order), who: cellIn(r, c.who), ref: cellIn(r, c.ref), text: cellIn(r, c.text) })).filter((x) => x.amount !== null && x.amount !== 0);
@@ -53,5 +60,5 @@ export function testLedger(parts, map, book, { limit = 0, period, dayFirst, unit
   if (rows.length < 300) cannot('First digits', 'Do first digits follow their usual pattern?', `It needs about 300 entries and this file has ${rows.length}.`);
   else if (((v) => v[Math.floor(v.length * 0.98)] / v[Math.floor(v.length * 0.02)] < 300)([...size].sort((x, y) => x - y))) cannot('First digits', 'Do first digits follow their usual pattern?', 'The amounts are too close in size, or start at a set minimum, so no usual pattern applies.');
   else { const n = Array(10).fill(0); for (const a of size) n[+a.toExponential()[0]]++; const mad = [1, 2, 3, 4, 5, 6, 7, 8, 9].reduce((s, d) => s + Math.abs(n[d] / rows.length - Math.log10(1 + 1 / d)), 0) / 9; out.push({ test: 'First digits', asks: 'Do first digits follow their usual pattern?', result: mad > 0.015 ? 'stands out' : 'holds', detail: `The average distance from the usual pattern is ${round(mad * 100, 2)} points; over 1.5 is unusual. Fixed prices and limits can also cause it.`, figures: [] }); }
-  return { rows: rows.length, total: round(rows.reduce((a, x) => a + x.amount, 0), 2), dates: c.date < 0 ? 'none' : order === null ? 'day and month could not be told apart' : order ? 'day first' : 'month first', columns, tests: out, entries: rows };
+  return { rows: rows.length, total: round(rows.reduce((a, x) => a + x.amount, 0), 2), dates: c.date < 0 ? 'none' : order === null ? rows.every((x) => !x.date || /^\d{4}-|[a-z]{3}/i.test(String(x.sheet.rows[x.row - 1]?.[c.date] ?? ''))) ? 'year first' : 'day and month could not be told apart' : order ? 'day first' : 'month first', columns, tests: out, entries: rows };
 }

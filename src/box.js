@@ -9,6 +9,16 @@ const safe = (s) => String(s).replace(/[/\\\u0000-\u001f]/g, ' ').trim().slice(0
 const READ = new Map(), KEEP = 40, FOLDERS = new Map();
 const kept = (key, make) => { let p = READ.get(key); READ.delete(key); if (!p) { p = make(); p.catch(() => READ.delete(key)); } READ.set(key, p); if (READ.size > KEEP) READ.delete(READ.keys().next().value); return p; };
 
+/** The words or the rows of a file, whatever it is. */
+export function readFile(file, buf) {
+  const kind = file.name.split('.').pop().toLowerCase();
+  if (kind === 'xlsx') return { ...file, kind: 'sheets', sheets: readXlsx(buf) }; if (['csv', 'tsv'].includes(kind)) return { ...file, kind: 'sheets', sheets: [{ name: file.name, rows: readCsv(textOf(buf)) }] };
+  if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64'), pages: readPdf(buf) }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', pages: [kind.startsWith('htm') ? textOf(buf).replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|tr|li|h\d)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&') : textOf(buf)] };
+  if (['mp3', 'm4a', 'wav'].includes(kind)) return { ...file, kind: 'sound', data: buf };
+  if (kind === 'docx') return { ...file, kind: 'text', pages: [readDocx(buf)] };
+  throw new Error(`I can read spreadsheets (.xlsx, .csv), PDFs, Word files and text, but not .${kind} files.`);
+}
+
 export class Box {
   constructor({ base, get = fetch }) { Object.assign(this, { base, get }); }
   async ask(path, init = {}) {
@@ -43,12 +53,7 @@ export class Box {
     return kept(`${this.base}|${file.id}|${file.name}|${file.changed}|${file.size}`, () => this.fetched(file));
   }
   async fetched(file) {
-    const buf = Buffer.from(await (await this.ask(`/2.0/files/${file.id}/content`)).arrayBuffer()), kind = file.name.split('.').pop().toLowerCase();
-    if (kind === 'xlsx') return { ...file, kind: 'sheets', sheets: readXlsx(buf) }; if (['csv', 'tsv'].includes(kind)) return { ...file, kind: 'sheets', sheets: [{ name: file.name, rows: readCsv(textOf(buf)) }] };
-    if (kind === 'pdf') return { ...file, kind: 'pdf', data: buf.toString('base64'), pages: readPdf(buf) }; if (['txt', 'md', 'json', 'htm', 'html'].includes(kind)) return { ...file, kind: 'text', pages: [kind.startsWith('htm') ? textOf(buf).replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|tr|li|h\d)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&') : textOf(buf)] };
-    if (['mp3', 'm4a', 'wav'].includes(kind)) return { ...file, kind: 'sound', data: buf };
-    if (kind === 'docx') return { ...file, kind: 'text', pages: [readDocx(buf)] };
-    throw new Error(`I can read spreadsheets (.xlsx, .csv), PDFs, Word files and text, but not .${kind} files.`);
+    return readFile(file, Buffer.from(await (await this.ask(`/2.0/files/${file.id}/content`)).arrayBuffer()));
   }
   /** A file from the owner goes with the case files. */
   give(company, name, data) { return this.file(company, name, data, 'application/octet-stream', 'cases'); }

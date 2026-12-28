@@ -56,12 +56,12 @@ const show = (r) => { if (r?.blocks) return r.blocks; const t = typeof r === 'st
 
 /** One agent at work. It thinks, picks tools, reads what comes back, and goes on until its finishing tool accepts the work. */
 export class Agent {
-  constructor({ mind, name, system, tools, finish, effort, model = MODEL, turns = 16, cap = Infinity, till, note = () => {}, hear = () => null }) { Object.assign(this, { mind, name, system, tools, finish, effort, model, turns, cap, till, note, hear, messages: [], usd: 0 }); }
+  constructor({ mind, name, system, tools, finish, effort, model = MODEL, turns = 16, cap = Infinity, till, note = () => {}, hear = () => null, shared }) { Object.assign(this, { shared, mind, name, system, tools, finish, effort, model, turns, cap, till, note, hear, messages: [], usd: 0 }); }
   /** Goes on from a conversation that was saved. `keep` saves it after every step, so a stop or a restart loses nothing. */
   remember({ load, keep }) { const old = load(); if (old?.length) { this.messages = old; this.back = true; } this.keep = keep; return this; }
   async work(task) {
     // The conversation only ever grows, so an agent sent back to its work still remembers all of it.
-    const again = this.back && this.messages.length; this.push(task); let warned = 0; const all = [...this.tools, this.finish], defs = all.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
+    const again = this.back && this.messages.length; this.push(task); let warned = 0; const all = [...this.tools, this.finish], defs = (this.shared ?? all).map(({ name, description, input_schema }) => ({ name, description, input_schema }));
     for (let n = 1; n <= this.turns + 4; n++) {
       // Whatever the owner said in the meantime is read before the next step.
       const heard = this.hear(); if (heard) this.push(heard);

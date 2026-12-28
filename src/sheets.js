@@ -47,8 +47,9 @@ export function readCsv(text) {
   if (cell || rows.at(-1).length) rows.at(-1).push(cell); return rows.filter((r) => r.length && r.some((c) => c !== ''));
 }
 export function amount(v) {
-  if (typeof v === 'number') return v; const s = String(v ?? '').trim(); if (!/\d/.test(s) || !/^[-+($€£₹\s\d,.)]+(?:\s?(?:cr|dr))?$/i.test(s)) return null;
-  const n = +s.replace(/[^\d.]/g, ''); return Number.isFinite(n) ? (/^\(.*\)$|^-|-$|\bcr$/i.test(s) ? -n : n) : null;
+  if (typeof v === 'number') return v; const s = String(v ?? '').trim().replace(/^([-+(]?\s?)(?:gbp|eur|usd|inr|cad|aud|chf|rs\.?)\s?(?=[-+\d])|\s?(?:gbp|eur|usd|inr|cad|aud|chf)(?=\)?$)/gi, '$1'); if (!/\d/.test(s) || !/^[-+($€£₹\s\d,.'’)]+(?:\s?(?:cr|dr))?$/i.test(s)) return null;
+  // Two figures after a comma are cents, as much of Europe writes them: 1.234,56 or 89,90.
+  const n = +(/,\d{1,2}\D*$/.test(s) ? s.replace(/[^\d,]/g, '').replace(/,(?=.*,)/g, '').replace(',', '.') : (s.match(/\./g) ?? []).length > 1 ? s.replace(/[^\d]/g, '') : s.replace(/[^\d.]/g, '')); return Number.isFinite(n) ? (/^\(.*\)$|^-|-$|\bcr$/i.test(s) ? -n : n) : null;
 }
 /** Reads a date. Days and months in figures alone look the same, so the caller says which comes first. */
 export const dateOf = (v, dayFirst = false) => {
