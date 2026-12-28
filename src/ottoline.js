@@ -8,6 +8,7 @@ import { findLedger, layOut } from './ledger.js';
 import { quotePaper, testRule } from './papers.js';
 import { ACCUSES, checkText, CREW, finishDefence, finishFindings, hire, RULES, TOOLSETS } from './crew.js';
 import { monthOf } from './figures.js';
+import { readNotices } from './notices.js';
 import { testQuarters } from './quick.js';
 import { beside, besideText } from './beside.js';
 
@@ -52,7 +53,7 @@ export class Examination {
     const lines = e.lines.map((l) => { const quarter = this.refs(w, l, 'quarter'), year = this.refs(w, filed.get(l.key) ?? l, 'filed'); return { key: l.key, label: l.label, tag: l.tag, quarter, printed: quarter.map((id, i) => (id && this.book.entries[id].how === 'as filed' ? id : year[i])) }; });
     const at = (k) => lines.find((l) => l.key === k), part = (g, s, i) => (g && s && this.book.entries[g].months === this.book.entries[s].months ? this.book.sum(`Gross margin, ${this.book.entries[g].label.split(', ').at(-1)}`, `${g} / ${s} * 100`, '%').id : null), g = at('gross_profit'), s = at('sales');
     if (g && s) lines.splice(lines.indexOf(g) + 1, 0, { key: 'gross_margin', label: 'Gross margin', quarter: g.quarter.map((id, i) => part(id, s.quarter[i])), printed: g.printed.map((id, i) => part(id, s.printed[i])) });
-    this.state.easel = { ends: e.ends, lines }; this.state.tests = testQuarters(w.figs, this.book, { quarters: Math.max(9, e.ends.length), trade: w.company.trade, filings: w.company.filings }); this.saved(); return w;
+    this.state.easel = { ends: e.ends, lines }; this.state.tests = testQuarters(w.figs, this.book, { quarters: Math.max(9, e.ends.length), trade: w.company.trade, filings: w.company.filings }); await readNotices(this.state.tests, { sec: this.sec, cik: w.company.cik, book: this.book, filings: w.company.filings, name: w.figs.name }); this.saved(); return w;
   }
   refs(w, l, view) { return l.values.map((v) => v && this.book.filed(w.figs.name, `${l.label}, ${v.months ? `${v.months === 3 ? 'quarter' : `${v.months} months`} to` : 'at end of'} ${monthOf(v.end)}`, v, { cik: w.figs.cik, tag: l.tag, view }).id); }
 
