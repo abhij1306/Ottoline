@@ -80,6 +80,6 @@ Each examination has a spending limit, and so do each day and the whole studio. 
 
 ## Credits
 
-Figures and filings come from the SEC's EDGAR. Fonts: Young Serif and Albert Sans, both under the SIL Open Font License. The idea of an agent that questions company accounts grew out of an earlier project, fin-analyst; all the code here is new.
+Figures and filings come from the SEC's EDGAR. Fonts: Young Serif and Albert Sans, both under the SIL Open Font License.
 
 MIT licence.

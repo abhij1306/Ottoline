@@ -99,3 +99,4 @@ dialog::backdrop{background:#170f3399}#slip-close{float:right}
 
 label.file{position:relative;flex:1;display:flex;align-items:center;min-height:44px;padding:0 12px;border:1px solid var(--soft);border-radius:3px;font-weight:400;cursor:pointer}label.file input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}label.file:hover{background:#ffffff14}
 #side .asking,#side .answers,.starts{display:grid;gap:10px}#side .answers{max-height:46vh;overflow:auto}#side .answers:empty{display:none}#side .asking .look{border:0;padding:0}.starts{justify-items:start;gap:4px}.starts .link{text-align:left}
+.look label.file{font-weight:400;flex:1 1 60%}.look .file+select{flex:0 0 84px;width:84px}
