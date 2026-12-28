@@ -1,6 +1,7 @@
 // Two doors. The owner's door does everything and stays private on Fly.io. The visitors' door only shows what the owner opened.
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { dropped } from './src/ledger.js';
 import { Studio } from './src/studio.js';
 
 const studio = new Studio(), OWNER = +(process.env.OWNER_PORT || 3000), VISITOR = +(process.env.PORT || 8080);
@@ -14,6 +15,11 @@ const DO = {
   look: ({ words }) => studio.sec.lookUp(words), hang: ({ ticker }) => studio.hang(String(ticker)), hangown: ({ name, unit }) => studio.hangOwn(name, unit), drawer: ({ cik }) => studio.drawer(cik), take: ({ cik }) => studio.take(cik), examine: ({ cik, focus, id }) => studio.examine(cik, focus, id), stop: () => studio.stop(), talk: ({ cik, words }) => studio.talk(cik, words),
   rule: ({ id, finding, ruling, why }) => studio.rule(id, finding, ruling, why), save: (v) => studio.save(v), refile: ({ id }) => studio.refile(id), open: ({ cik, open }) => studio.show(cik, open), porter: () => studio.porter(),
 };
+let drops = { hour: 0, n: 0 };
+async function drop(req, q) {
+  const hour = Math.floor(Date.now() / 36e5); if (drops.hour !== hour) drops = { hour, n: 0 }; if (++drops.n > 120) throw new Error('Many people are dropping files just now. Try again in an hour.');
+  const parts = []; let n = 0; for await (const c of req) { if ((n += c.length) > 5e6) throw new Error('That file is over 5 MB.'); parts.push(c); } const unit = q.get('unit'); return dropped(q.get('name') || 'list.csv', Buffer.concat(parts), ['USD', 'GBP', 'EUR', 'INR'].includes(unit) ? unit : 'amount');
+}
 const door = (owner) => createServer(async (req, res) => {
   try {
     const { pathname, searchParams: q } = new URL(req.url, 'http://x');
@@ -27,6 +33,7 @@ const door = (owner) => createServer(async (req, res) => {
       if (pathname === '/api/easel') return send(res, 200, await studio.easel(q.get('cik') ?? q.get('ticker'), owner));
       if (pathname === '/api/check') { const e = studio.exam(q.get('id')); if (!owner && !studio.company(e.company.cik).open) return send(res, 404, { error: 'That is not on show.' }); return send(res, 200, studio.check(q.get('id'), q.get('finding'), q.get('text') ?? '')); }
       if (pathname === '/health') return send(res, 200, { ok: true });
+    } else if (req.method === 'POST' && pathname === '/api/drop') { if (!/^application\/octet-stream/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send a file.' }); return send(res, 200, await drop(req, q));
     } else if (req.method === 'POST' && owner && DO[pathname.slice(5)] && pathname.startsWith('/api/')) {
       // A page on another site must not be able to press the owner's buttons.
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: 'That came from another site.' }); if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return send(res, 415, { error: 'Send JSON.' });

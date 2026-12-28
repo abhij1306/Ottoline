@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Book, calculate, figuresIn, unsupported } from '../src/book.js';
+import { Bench } from '../src/bench.js';
 import { misfit } from '../src/claude.js';
+import { CREW, hire } from '../src/crew.js';
 import { Figures } from '../src/figures.js';
 import { compareWording, toPassages } from '../src/passages.js';
 import { readCsv, readXlsx, unzip, writeDocx, zip } from '../src/sheets.js';
@@ -76,4 +78,9 @@ test('a ledger over two files: dates the British way, the total row, and repeats
 test('invoice and row numbers are names, not figures', () => {
   assert.deepEqual(figuresIn('invoices 605 and 608, numbers 0000046573 and 0000046977, in rows 256 and 257').map((f) => f.text), []);
   assert.deepEqual(figuresIn('invoice 605 was for £1,200 and the number 608 million stands').map((f) => f.value), [1200, 608e6]);
+});
+
+test('no specialist is given the same tool twice, and every tool they are promised exists', () => {
+  const bench = new Bench({ subject: { cik: '1', name: 'X' }, book: new Book({}) }), all = bench.tools();
+  for (const [k, m] of Object.entries(CREW)) { const a = hire(k, m, { bench, settings: {}, finish: {}, note() {} }), names = a.tools.map((t) => t.name); assert.equal(new Set(names).size, names.length, k); for (const t of m.tools) assert.ok(all[t], `${k} ${t}`); }
 });
