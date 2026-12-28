@@ -850,7 +850,617 @@
      228
     ]
    },
-   "first": true
+   "first": true,
+   "final": {
+    "at": "2026-12-28T11:32:00.000Z",
+    "companies": 295,
+    "before": {
+     "order": 0.672,
+     "caught": [
+      30,
+      71
+     ],
+     "raised": [
+      25,
+      224
+     ]
+    },
+    "after": {
+     "order": 0.695,
+     "caught": [
+      45,
+      71
+     ],
+     "raised": [
+      45,
+      224
+     ]
+    }
+   }
+  },
+  {
+   "at": "2026-12-28T11:22:13.415Z",
+   "cases": {
+    "bad": 283,
+    "well": 890
+   },
+   "tried": 35,
+   "kept": 0,
+   "log": [
+    {
+     "name": "Past purchases marked down",
+     "asks": "Has the value of bought businesses dropped sharply?",
+     "by": "claude",
+     "kept": false,
+     "practice": 0.0019,
+     "unseen": -0.0023,
+     "before": {
+      "bad": [
+       0,
+       15
+      ],
+      "well": [
+       4,
+       109
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Owners' share fell unexplained",
+     "asks": "Did the owners' share end lower than profit and payouts explain?",
+     "kept": false,
+     "why": "It told the troubled companies from the sound ones no better than chance on the practice cases."
+    },
+    {
+     "name": "Other operating costs melted away",
+     "asks": "Did operating profit improve more than sales and everyday costs explain?",
+     "by": "claude",
+     "kept": false,
+     "practice": 0.0045,
+     "unseen": -0.0023,
+     "before": {
+      "bad": [
+       2,
+       11
+      ],
+      "well": [
+       6,
+       55
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Profit up, spare cash down",
+     "asks": "Did profit rise while spare cash fell?",
+     "kept": false,
+     "why": "It told the troubled companies from the sound ones no better than chance on the practice cases."
+    },
+    {
+     "name": "Stock up, cash down",
+     "asks": "Did stock outgrow sales while cash shrank?",
+     "by": "claude",
+     "kept": false,
+     "practice": 0.0027,
+     "unseen": -0.0037,
+     "before": {
+      "bad": [
+       4,
+       16
+      ],
+      "well": [
+       4,
+       75
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Profitable, but cash dried up",
+     "asks": "Does each sale bring in far less cash?",
+     "by": "claude",
+     "kept": false,
+     "practice": -0.0001,
+     "unseen": 0.0027,
+     "before": {
+      "bad": [
+       3,
+       10
+      ],
+      "well": [
+       6,
+       72
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Owed by customers against sales",
+     "asks": "Did “owed by customers” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": -0.0001,
+     "unseen": 0.0011,
+     "before": {
+      "bad": [
+       6,
+       27
+      ],
+      "well": [
+       6,
+       107
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Owed by customers, part of everything",
+     "asks": "Did “owed by customers” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": 0.0001,
+     "unseen": 0.0035,
+     "before": {
+      "bad": [
+       3,
+       35
+      ],
+      "well": [
+       1,
+       128
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Inventory against sales",
+     "asks": "Did “inventory” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.0003,
+     "unseen": -0.0073,
+     "before": {
+      "bad": [
+       3,
+       17
+      ],
+      "well": [
+       9,
+       80
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Inventory, part of everything",
+     "asks": "Did “inventory” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": 0.0022,
+     "unseen": -0.0085,
+     "before": {
+      "bad": [
+       5,
+       22
+      ],
+      "well": [
+       11,
+       95
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Other assets against sales",
+     "asks": "Did “other assets” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.0011,
+     "unseen": -0.0022,
+     "before": {
+      "bad": [
+       0,
+       18
+      ],
+      "well": [
+       4,
+       104
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Other assets, part of everything",
+     "asks": "Did “other assets” become a much larger part of everything the company owns?",
+     "kept": false,
+     "why": "It told the troubled companies from the sound ones no better than chance on the practice cases."
+    },
+    {
+     "name": "Paid in advance and other against sales",
+     "asks": "Did “paid in advance and other” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": -0.0003,
+     "unseen": -0.0018,
+     "before": {
+      "bad": [
+       1,
+       28
+      ],
+      "well": [
+       6,
+       82
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Paid in advance and other, part of everything",
+     "asks": "Did “paid in advance and other” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": -0.001,
+     "unseen": 0.0039,
+     "before": {
+      "bad": [
+       7,
+       38
+      ],
+      "well": [
+       4,
+       108
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Rights and brands against sales",
+     "asks": "Did “rights and brands” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.0011,
+     "unseen": -0.0047,
+     "before": {
+      "bad": [
+       0,
+       16
+      ],
+      "well": [
+       2,
+       79
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Rights and brands, part of everything",
+     "asks": "Did “rights and brands” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": 0.0028,
+     "unseen": -0.0224,
+     "before": {
+      "bad": [
+       3,
+       23
+      ],
+      "well": [
+       28,
+       100
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Goodwill against sales",
+     "asks": "Did “goodwill” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.0014,
+     "unseen": -0.001,
+     "before": {
+      "bad": [
+       5,
+       12
+      ],
+      "well": [
+       9,
+       92
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Goodwill, part of everything",
+     "asks": "Did “goodwill” become a much larger part of everything the company owns?",
+     "kept": false,
+     "why": "It told the troubled companies from the sound ones no better than chance on the practice cases."
+    },
+    {
+     "name": "Owed to suppliers against sales",
+     "asks": "Did “owed to suppliers” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.0014,
+     "unseen": -0.0006,
+     "before": {
+      "bad": [
+       5,
+       24
+      ],
+      "well": [
+       8,
+       104
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Owed to suppliers, part of everything",
+     "asks": "Did “owed to suppliers” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": 0.0041,
+     "unseen": -0.0064,
+     "before": {
+      "bad": [
+       8,
+       32
+      ],
+      "well": [
+       21,
+       137
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Owed within a year against sales",
+     "asks": "Did “owed within a year” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.0012,
+     "unseen": 0.0003,
+     "before": {
+      "bad": [
+       1,
+       29
+      ],
+      "well": [
+       3,
+       123
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Owed within a year, part of everything",
+     "asks": "Did “owed within a year” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": -0.0005,
+     "unseen": -0.0089,
+     "before": {
+      "bad": [
+       10,
+       46
+      ],
+      "well": [
+       26,
+       164
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Buildings and equipment against sales",
+     "asks": "Did “buildings and equipment” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": -0.0006,
+     "unseen": -0.0024,
+     "before": {
+      "bad": [
+       1,
+       28
+      ],
+      "well": [
+       2,
+       119
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Buildings and equipment, part of everything",
+     "asks": "Did “buildings and equipment” become a much larger part of everything the company owns?",
+     "kept": false,
+     "why": "It told the troubled companies from the sound ones no better than chance on the practice cases."
+    },
+    {
+     "name": "Long-term debt against sales",
+     "asks": "Did “long-term debt” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.0075,
+     "unseen": -0.0031,
+     "before": {
+      "bad": [
+       3,
+       14
+      ],
+      "well": [
+       11,
+       82
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Long-term debt, part of everything",
+     "asks": "Did “long-term debt” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": 0.0095,
+     "unseen": -0.0171,
+     "before": {
+      "bad": [
+       0,
+       18
+      ],
+      "well": [
+       11,
+       104
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Set aside for customers who may not pay against sales",
+     "asks": "Did “set aside for customers who may not pay” grow much faster than sales over a year?",
+     "kept": false,
+     "practice": 0.002,
+     "unseen": -0.0011,
+     "before": {
+      "bad": [
+       3,
+       12
+      ],
+      "well": [
+       3,
+       65
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "Set aside for customers who may not pay, part of everything",
+     "asks": "Did “set aside for customers who may not pay” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": -0.0014,
+     "unseen": 0.0056,
+     "before": {
+      "bad": [
+       2,
+       18
+      ],
+      "well": [
+       5,
+       76
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "of which finished goods against sales",
+     "asks": "Did “of which finished goods” grow much faster than sales over a year?",
+     "kept": false,
+     "why": "It told the troubled companies from the sound ones no better than chance on the practice cases."
+    },
+    {
+     "name": "of which finished goods, part of everything",
+     "asks": "Did “of which finished goods” become a much larger part of everything the company owns?",
+     "kept": false,
+     "practice": -0.0011,
+     "unseen": -0.0165,
+     "before": {
+      "bad": [
+       2,
+       11
+      ],
+      "well": [
+       10,
+       57
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Days that stock would last",
+     "asks": "Did the number of days rise over a year?",
+     "kept": false,
+     "practice": -0.001,
+     "unseen": -0.0065,
+     "before": {
+      "bad": [
+       1,
+       15
+      ],
+      "well": [
+       6,
+       75
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Two years of profit and cash",
+     "asks": "Did two years of profit arrive as cash?",
+     "kept": false,
+     "practice": 0.0002,
+     "unseen": -0.0009,
+     "before": {
+      "bad": [
+       4,
+       11
+      ],
+      "well": [
+       6,
+       94
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Less set aside for unpaid bills",
+     "asks": "Does it set aside less for customers who may not pay, while they owe as much?",
+     "kept": false,
+     "practice": 0.0021,
+     "unseen": 0.0043,
+     "before": {
+      "bad": [
+       1,
+       14
+      ],
+      "well": [
+       1,
+       68
+      ]
+     },
+     "why": "It helped on the practice cases, and not on the ones I had not seen."
+    },
+    {
+     "name": "More due soon than at hand",
+     "asks": "Does more fall due within a year than the company has at hand?",
+     "kept": false,
+     "practice": -0.0009,
+     "unseen": -0.0074,
+     "before": {
+      "bad": [
+       10,
+       49
+      ],
+      "well": [
+       26,
+       166
+      ]
+     },
+     "why": "It added nothing to what my other checks already say."
+    },
+    {
+     "name": "Bought other businesses",
+     "asks": "Did it spend much of its worth on buying other businesses?",
+     "kept": false,
+     "why": "It told the troubled companies from the sound ones no better than chance on the practice cases."
+    }
+   ],
+   "before": {
+    "order": 0.715,
+    "caught": [
+     45,
+     66
+    ],
+    "raised": [
+     45,
+     228
+    ]
+   },
+   "after": {
+    "order": 0.715,
+    "caught": [
+     45,
+     66
+    ],
+    "raised": [
+     45,
+     228
+    ]
+   },
+   "first": false
   }
  ],
  "last": {

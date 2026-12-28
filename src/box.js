@@ -25,7 +25,7 @@ export class Box {
     for (let again = 0; ; again++) {
       const res = await this.get(`${this.base}${path}`, { ...init, signal: AbortSignal.timeout(60_000) });
       if (res.ok) return res; const text = (await res.text()).slice(0, 300);
-      if ([429, 502, 503].includes(res.status) && again < 2) { await new Promise((r) => setTimeout(r, 1500 * (again + 1))); continue; }
+      if ([429, 500, 502, 503].includes(res.status) && (res.status !== 500 || /gateway error/.test(text)) && again < 2) { await new Promise((r) => setTimeout(r, 1500 * (again + 1))); continue; }
       if (res.status === 404) FOLDERS.clear(); throw Object.assign(new Error(`Box answered ${res.status}: ${text}`), { status: res.status });
     }
   }
