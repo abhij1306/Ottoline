@@ -34,9 +34,9 @@ export class Sec {
 
   async lookUp(words) {
     const all = Object.values(JSON.parse(await this.fetch('https://www.sec.gov/files/company_tickers.json', 24 * HOUR)));
-    const q = String(words).trim().toLowerCase();
-    if (!q) return [];
-    const rank = (c) => (c.ticker.toLowerCase() === q ? 0 : c.title.toLowerCase().startsWith(q) ? 1 : c.title.toLowerCase().includes(q) ? 2 : 9);
+    const q = String(words).trim().toLowerCase(), bare = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''), b = bare(q);
+    if (!b) return [];
+    const rank = (c) => (c.ticker.toLowerCase() === q ? 0 : c.title.toLowerCase().startsWith(q) ? 1 : c.title.toLowerCase().includes(q) ? 2 : b.length > 3 && bare(c.title).startsWith(b) ? 3 : 9);
     return all.filter((c) => rank(c) < 9).sort((a, b) => rank(a) - rank(b)).slice(0, 8)
       .map((c) => ({ cik: pad(c.cik_str), ticker: c.ticker, name: c.title }));
   }
