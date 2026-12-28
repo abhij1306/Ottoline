@@ -24,3 +24,7 @@ test('visitors see nothing of a recording the owner gave, nor what the owner ask
   const { s, c } = await showing('Yes.'), v = JSON.stringify(await s.view(false)); assert.ok(!v.includes('PRIVATE WISH')); assert.ok(JSON.stringify(await s.view(true)).includes('PRIVATE WISH'));
   const e = s.open(s.exam('tea-1')); assert.deepEqual(Object.keys(e.book), ['F1']); assert.deepEqual(e.tests.map((t) => t.test), ['Other']); assert.equal(s.calls(c.cik, false).length, 0); assert.equal(s.calls(c.cik).length, 1);
 });
+test('no link into the owner’s Box and no cost reaches a visitor', async () => {
+  const { s } = await showing('Yes.'), c = s.hangOwn('Lantern', 'GBP'); s.show(c.cik, true); const e = s.open({ company: { cik: c.cik, own: true }, spent: { usd: 1 }, focus: 'x', settings: {}, tests: [], book: { B1: { id: 'B1', url: 'https://app.box.com/file/1', value: 2 } } }); assert.ok(!/box\.com|spent|focus|settings/.test(JSON.stringify(e))); assert.equal(e.book.B1.value, 2);
+  assert.equal((await s.view(false)).companies[0].ticker, 'TEA');
+});

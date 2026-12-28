@@ -35,6 +35,7 @@ async function drop(req, q) {
 const from = (req) => String(req.headers['fly-client-ip'] ?? '').slice(0, 60) || String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim().slice(0, 60);
 const door = (owner) => createServer(async (req, res) => {
   try {
+    if (!owner && !globalThis.once) { globalThis.once = 1; console.log('HEADERS', Object.keys(req.headers).join(' '), String(req.headers['x-forwarded-for'] ?? '').split(',').length); }
     const { pathname, searchParams: q } = new URL(req.url, 'http://x');
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (FILES[pathname]) { const [f, type] = FILES[pathname]; const file = await readFile(new URL(`./public/${f}`, import.meta.url)), host = /^[\w.-]+(?::\d+)?$/.exec(req.headers.host ?? '')?.[0] ?? 'localhost'; return send(res, 200, pathname === '/' ? String(file).replaceAll('SITE/', `${/^(?:localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}/`) : file, type); }

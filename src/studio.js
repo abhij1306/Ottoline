@@ -50,8 +50,10 @@ export class Studio {
   async ears(c) { c ??= this.fixed.ear || this.fixed.mind ? {} : await this.connect(); const web = this.settings().web && c.exa ? new Web({ base: c.exa, book: join(this.root, 'web.json') }) : null, ear = this.fixed.ear ?? (c.deepgram ? new Ear({ base: c.deepgram, dir: join(this.root, 'calls'), web, limit: () => this.settings().listen }) : null); this.hears = !!ear; return { ear, web }; }
   /** The calls she has listened to for a company. */
   calls(cik, owner = true) { return Ear.of(join(this.root, 'calls'), cik).filter((c) => owner || !c.file); }
-  /** An examination as a visitor may see it: nothing from a recording the owner gave her. */
-  open(e) { const mine = new Set(Ear.of(join(this.root, 'calls'), e.company.cik).filter((c) => c.file).map((c) => c.id)); return mine.size ? { ...e, tests: e.tests?.filter((t) => !mine.has(t.call)), book: Object.fromEntries(Object.entries(e.book ?? {}).filter(([, v]) => !mine.has(v.heard?.call))) } : e; }
+  /** An examination as a visitor may see it: nothing from a recording the owner gave her, no link into their Box, no costs and no private wishes. */
+  open(e) {
+    const mine = new Set(Ear.of(join(this.root, 'calls'), e.company.cik).filter((c) => c.file).map((c) => c.id)), book = Object.entries(e.book ?? {}).filter(([, v]) => !mine.has(v.heard?.call)).map(([k, v]) => { if (!e.company.own && !/box\.com/.test(v.url ?? '')) return [k, v]; const { url, ...rest } = v; return [k, rest]; }), { spent, focus, settings, notes, filed, box_problem, ...rest } = e; return { ...rest, tests: e.tests?.filter((t) => !mine.has(t.call)), book: Object.fromEntries(book) };
+  }
   async tools() {
     const c = this.fixed.mind ? {} : await this.connect(), base = c.anthropic; if (!this.fixed.mind && !base) throw new Error('Ottoline has no mind yet. Connect Anthropic to this Sprite on Fly.io.');
     return { mind: this.fixed.mind ?? Mind.over(base, this.purse), box: this.settings().box ? (this.fixed.box ?? (c.box ? new Box({ base: c.box }) : null)) : null, ...(await this.ears(c)) };
@@ -67,7 +69,7 @@ export class Studio {
   async drawer(cik) { const box = await this.cabinet(); if (!box) throw new Error('Box is not connected.'); const d = await box.drawers(this.company(cik).name); return { url: `https://app.box.com/folder/${d.cases}` }; }
   /** The canvas and the standard tests, with no AI. Visitors may ask for any company, up to a number a day. */
   async easel(who, owner, from) {
-    if (/^own\d/.test(who)) { const c = this.company(who); if (!owner && !c.open) throw new Error('That is not on show.'); if (!owner) this.count(from); const box = await this.cabinet(), x = new Examination({ sec: this.sec, box, settings: this.settings(), state: { company: { cik: c.cik, name: c.name, ticker: '', own: true, unit: c.unit } }, rules: c.keeps, calls: this.calls(c.cik, owner) }); await x.books(box ? await box.caseFiles(c.name) : []); return x.state; }
+    if (/^own\d/.test(who)) { const c = this.company(who); if (!owner && !c.open) throw new Error('That is not on show.'); if (!owner) this.count(from); const box = await this.cabinet(), x = new Examination({ sec: this.sec, box, settings: this.settings(), state: { company: { cik: c.cik, name: c.name, ticker: '', own: true, unit: c.unit } }, rules: c.keeps, calls: this.calls(c.cik, owner) }); await x.books(box ? await box.caseFiles(c.name) : []); return owner ? x.state : this.open(x.state); }
     const [hit] = /^\d{10}$/.test(who) ? [{ cik: who }] : await this.sec.lookUp(String(who ?? '').slice(0, 60)); if (!hit) throw new Error('The SEC has no company by that name.');
     this.quick ??= new Map(); const old = this.quick.get(hit.cik); if (old && Date.now() - old.at < 6 * 36e5) return owner ? old.x : this.open(old.x);
     if (!owner) this.count(from);
@@ -222,6 +224,7 @@ export class Studio {
   onShow(id, cik = this.exam(id).company.cik) { return !!this.company(cik).open && this.exams().find((e) => e.cik === cik && e.status === 'done')?.id === id; }
   async view(owner) {
     const s = this.settings(), all = this.companies().filter((c) => owner || c.open), cik = new Set(all.map((c) => c.cik)), shown = this.exams().filter((e) => cik.has(e.cik) && (owner || this.onShow(e.id, e.cik))), j = this.job && cik.has(this.job.cik) ? { kind: this.job.kind, cik: this.job.cik, id: this.job.state?.id, started: this.job.started, steps: owner ? this.job.steps : undefined } : null;
+    const lead = (c) => shown.find((e) => e.cik === c.cik)?.started ?? ''; if (!owner) all.sort((a, b) => (lead(a) < lead(b) ? 1 : -1)); // A visitor first sees the newest finished examination.
     return { owner, companies: all.map(({ chat, rulings, seen, notes, keeps, ...c }) => ({ ...c, ...(owner ? { chat, notes, keeps, rulings: rulings.length } : { chat: [], news: [] }) })), exams: owner ? shown : shown.map(({ focus, problem, ...e }) => e), job: j, crew: Object.fromEntries(Object.entries(crewOf(s)).map(([k, m]) => [k, { name: m.name, does: m.does, own: m.own, needs: m.needs, private: m.private, ...(owner && m.own ? { brief: m.brief } : {}) }])), readers: Object.keys(READERS), toolsets: Object.keys(TOOLSETS), rulings: RULINGS, answers: this.guestsLeft().left >= GUEST, hears: owner && this.hears, ...(owner ? { settings: { ...s, contact: !!this.read('contact.json')?.email }, spent: await this.purse.read(), left: await this.purse.left(), porter: this.read('porter.json') } : {}) };
   }
 }
