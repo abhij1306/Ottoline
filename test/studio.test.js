@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { Book, calculate, figuresIn, unsupported } from '../src/book.js';
 import { Bench } from '../src/bench.js';
-import { misfit } from '../src/claude.js';
+import { misfit, Purse } from '../src/claude.js';
 import { CREW, hire } from '../src/crew.js';
 import { Figures } from '../src/figures.js';
 import { compareWording, toPassages } from '../src/passages.js';
@@ -83,4 +83,17 @@ test('invoice and row numbers are names, not figures', () => {
 test('no specialist is given the same tool twice, and every tool they are promised exists', () => {
   const bench = new Bench({ subject: { cik: '1', name: 'X' }, book: new Book({}) }), all = bench.tools();
   for (const [k, m] of Object.entries(CREW)) { const a = hire(k, m, { bench, settings: {}, finish: {}, note() {} }), names = a.tools.map((t) => t.name); assert.equal(new Set(names).size, names.length, k); for (const t of m.tools) assert.ok(all[t], `${k} ${t}`); }
+});
+test('money runs out half way: what was found is kept, and carrying on finishes from there', async () => {
+  let ref; const broke = () => { throw Object.assign(new Error('The studio has used today’s AI allowance.'), { code: 'money' }); }, report = ['hang_report', { opening: 'Look here.', keep: [{ finding: 'raking-1', matters: 'It helped profit.' }], set_aside: [], kindest: 'Prices rose.', not_looked_at: [], next: 'The next filing.' }], seen = [];
+  const script = new Script({ Ottoline: [[['dispatch', { specialist: 'raking', task: 'Look.' }]], broke, (m) => { seen.push(JSON.stringify(m)); return [['hear_the_defence', { findings: ['raking-1'] }]]; }, [report]],
+    'Raking light': [[['figures', { measures: ['inventory_write_down'] }]], (m) => { ref = refOf(read(m), 'Inventory written down', 'Sep 2025'); return [['hand_in', { findings: [finding(ref, `It was a credit of $6.0 million [${ref}].`)], holds: [], not_done: [], note: '' }]]; }],
+    'The defence': [() => [['rest_case', { cases: [{ finding: 'raking-1', says: 'Prices rose.', weight: 'explains part of it' }] }]]] });
+  const s = new Studio({ root: mkdtempSync(join(tmpdir(), 'ott-')), mind: script, sec, box: { caseFiles: async () => [], file: async (c, name) => ({ id: '1', name, url: '' }) } }), c = await s.hang('TEA'), { id } = s.examine(c.cik); await s.job.done.catch(() => {});
+  let e = s.exam(id); assert.equal(e.status, 'stopped'); assert.match(e.problem, /allowance/); assert.ok(e.findings['raking-1']); const spent = e.spent.usd; assert.ok(spent > 0);
+  s.examine(c.cik, '', id); await s.job.done; e = s.exam(id); assert.equal(e.status, 'done', e.problem); assert.match(seen[0], /raking-1/); assert.ok(e.spent.usd > spent, 'the cost of both halves is counted'); assert.ok(e.book[ref]);
+});
+test('the purse stops at the day’s limit and at the whole limit, and remembers across a restart', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'ott-')), 'spent.json'), purse = (all, day) => new Purse(file, () => all, () => day); await purse(5, 5).add(2); await purse(5, 5).check();
+  await assert.rejects(purse(5, 2).check(), /today/); await assert.rejects(purse(2, 5).check(), /whole/);
 });

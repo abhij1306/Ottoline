@@ -2,7 +2,7 @@
 
 **Ottoline is an AI agent that examines a company's accounts the way a conservator examines a painting.** She leads a studio of specialist agents. They read what a company files with the US regulator, look under the surface, argue with each other, and hand you a short list of things worth asking about. Every figure opens to show where it came from.
 
-Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.dev) and uses two Sprites connectors: Anthropic and Box.
+Built for the Fly.io hackmas contest. It runs on one [Sprite](https://sprites.dev) and uses three Sprites connectors: Anthropic, Box and Exa.
 
 ## What she does
 
@@ -22,10 +22,23 @@ You can talk to her, tell her how to work, rule on each finding, and she remembe
 | The sister piece | Rivals beside the company, and why they differ |
 | Provenance | Who the customers, suppliers and related parties are |
 | Ultraviolet | Wording that changed between two years' filings |
-| The ledger clerk | Your own spreadsheets and PDFs, from Box |
+| The sitter | What management said on earnings calls and in the news, held against the filings |
+| The ledger clerk | Your own spreadsheets, from Box: repeated payments, round sums, who gets the money |
+| The paymaster | Who is paid from your books, for what, and where that breaks its usual pattern |
+| The archivist | Contracts, invoices and notes in Box, held against the entries |
 | The defence | The innocent explanation for every finding |
 
-Switch any of them off, give them extra instructions, or write a new one in Settings.
+The sitter works only with the Exa connector. The clerk, the paymaster and the archivist work only on private books.
+
+## Private books
+
+She doesn't only read listed companies. Hang your own books: put bank exports, purchase ledgers and contracts in a Box folder, and the canvas becomes one dab per payment. Her first set was real, the UK Ministry of Justice's published list of payments over £25,000. Code read all 1,177 lines in three files and she asked about five invoices to one supplier that appear twice on the same day, for the same sums, under new numbers. It may be a simple reposting. It is worth £5.17 million to find out.
+
+Visitors can test a list of their own without an account. It is tested in memory by code, with no AI, and nothing is kept.
+
+## Settings
+
+Switch any specialist off, give it extra instructions, or write a new one.
 
 ## Why you can check her
 
@@ -43,11 +56,11 @@ The findings are questions, not verdicts. There is no score, and no advice to bu
 - An examination is a long job with several agents at once, and it keeps its evidence book, filings and history on the Sprite's own disk. If it stops half way, she carries on from the work already handed in.
 - The Sprite sleeps when nobody needs it. The night porter wakes it to look for new filings, and can start an examination by himself.
 - One process has two doors. The owner's needs a Fly.io login. The visitors' door is read-only, and runs the lens and the standard tests on any US company without AI, so visitors can't spend the owner's money.
-- There are no keys in the code or on the machine. Claude and Box are reached through connectors.
+- There are no keys in the code or on the machine. Claude, Box and Exa are reached through connectors.
 
 ## Run your own
 
-You need Node 24 or later, and a Sprite with the Anthropic connector. Box is optional.
+You need Node 24 or later, and a Sprite with the Anthropic connector. Box and Exa are optional.
 
 ```sh
 npm ci
@@ -61,7 +74,7 @@ Each examination has a spending limit, and so do each day and the whole studio. 
 
 ## What she can't do
 
-- She knows only what is filed, plus what you put in Box. She does not hear earnings calls or know analysts' forecasts.
+- Figures come only from filings or your own files. She reads published transcripts of earnings calls through web search. Transcripts can contain mistakes, so a quotation from outside the filings is marked as such.
 - Companies outside the US, funds and very new companies often file no quarterly figures she can read.
 - Something read by eye from a PDF can't be checked by code, so it is marked that way.
 
