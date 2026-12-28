@@ -54,7 +54,8 @@ export class Studio {
     const [hit] = /^\d{10}$/.test(who) ? [{ cik: who }] : await this.sec.lookUp(String(who ?? '').slice(0, 60)); if (!hit) throw new Error('The SEC has no company by that name.');
     this.quick ??= new Map(); const old = this.quick.get(hit.cik); if (old && Date.now() - old.at < 6 * 36e5) return old.x;
     if (!owner) { const day = new Date().toISOString().slice(0, 10); if (this.looks?.day !== day) this.looks = { day, n: 0 }; if (++this.looks.n > 150) throw new Error('Visitors have looked at 150 new companies today, which is my limit. Try one that is already on the wall.'); }
-    const c = await this.sec.company(hit.cik), x = new Examination({ sec: this.sec, settings: { ...this.settings(), quarters: 6 }, state: { company: { cik: c.cik, name: c.name, ticker: c.ticker } } }); await x.easel(); if (!x.state.easel.lines.length) throw new Error(`${c.name} files no quarterly figures that I can read. Funds and most foreign companies don’t.`);
+    const c = await this.sec.company(hit.cik), x = new Examination({ sec: this.sec, settings: { ...this.settings(), quarters: 6 }, state: { company: { cik: c.cik, name: c.name, ticker: c.ticker } } }); const dull = `${c.name} files no recent quarterly figures that I can read. Funds and most foreign companies don’t. Try a US company, such as NVDA or BA.`;
+    try { await x.easel(); } catch (e) { throw / 404 /.test(e.message) ? new Error(dull) : e; } if (x.state.easel.lines.length < 6) throw new Error(dull);
     this.quick.set(hit.cik, { at: Date.now(), x: x.state }); if (this.quick.size > 40) this.quick.delete(this.quick.keys().next().value); return x.state;
   }
   /** The same check that every finding went through, open to anyone who wants to try it. */
